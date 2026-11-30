@@ -17,6 +17,15 @@ Escenario `x_matriz_procesos.json`: dos procesos CPU-bound (C1 con prioridad 1, 
 | FCFS+prioridad fija expropiativo | sí | fija | 4 | inmediata | 13,75 | 24,5 | 9,75 | 0,121 | 8 | 0 | 1 | 47 | C2 C1 I2 I1 |
 | FCFS+prioridad dinamica expropiativo | sí | dinamica | 0 | inmediata | 13,0 | 23,75 | 10,5 | 0,121 | 8 | 0 | 1 | 47 | C2 C1 I1 I2 |
 | FCFS+prioridad dinamica expropiativo | sí | dinamica | 4 | inmediata | 14,75 | 25,5 | 7,25 | 0,129 | 10 | 0 | 3 | 45 | C2 C1 I1 I2 |
+| LIFO | no | off | 0 | inmediata | 12,5 | 23,25 | 11,5 | 0,103 | 7 | 0 | 0 | 53 | C1 C2 I2 I1 |
+| LIFO+prioridad fija | no | fija | 0 | inmediata | 12,0 | 22,75 | 12,0 | 0,118 | 7 | 0 | 0 | 48 | C1 C2 I2 I1 |
+| LIFO+prioridad fija | no | fija | 4 | inmediata | 12,25 | 23,0 | 12,25 | 0,108 | 7 | 0 | 0 | 51 | C1 C2 I2 I1 |
+| LIFO+prioridad dinamica | no | dinamica | 0 | inmediata | 12,0 | 22,75 | 12,0 | 0,118 | 7 | 0 | 0 | 48 | C1 C2 I2 I1 |
+| LIFO+prioridad dinamica | no | dinamica | 4 | inmediata | 12,25 | 23,0 | 12,25 | 0,108 | 7 | 0 | 0 | 51 | C1 C2 I2 I1 |
+| LIFO+prioridad fija expropiativo | sí | fija | 0 | inmediata | 12,0 | 22,75 | 12,0 | 0,118 | 7 | 0 | 0 | 48 | C1 C2 I2 I1 |
+| LIFO+prioridad fija expropiativo | sí | fija | 4 | inmediata | 13,5 | 24,25 | 11,5 | 0,108 | 8 | 0 | 1 | 51 | C2 C1 I2 I1 |
+| LIFO+prioridad dinamica expropiativo | sí | dinamica | 0 | inmediata | 13,0 | 23,75 | 11,0 | 0,118 | 8 | 0 | 1 | 48 | C2 C1 I2 I1 |
+| LIFO+prioridad dinamica expropiativo | sí | dinamica | 4 | inmediata | 14,5 | 25,25 | 8,75 | 0,121 | 11 | 0 | 4 | 47 | C2 C1 I1 I2 |
 | SJF | no | off | 0 | inmediata | 12,5 | 23,25 | 9,25 | 0,121 | 7 | 0 | 0 | 47 | C1 C2 I2 I1 |
 | SJF+prioridad fija | no | fija | 0 | inmediata | 12,0 | 22,75 | 12,0 | 0,118 | 7 | 0 | 0 | 48 | C1 C2 I2 I1 |
 | SJF+prioridad fija | no | fija | 4 | inmediata | 12,0 | 22,75 | 11,0 | 0,121 | 7 | 0 | 0 | 47 | C1 C2 I1 I2 |
@@ -28,8 +37,8 @@ Escenario `x_matriz_procesos.json`: dos procesos CPU-bound (C1 con prioridad 1, 
 | SJF+prioridad dinamica expropiativo | sí | dinamica | 0 | inmediata | 13,5 | 24,25 | 10,0 | 0,114 | 9 | 0 | 2 | 49 | C1 C2 I1 I2 |
 | SJF+prioridad dinamica expropiativo | sí | dinamica | 4 | inmediata | 14,25 | 25,0 | 4,75 | 0,129 | 14 | 0 | 7 | 45 | C2 I1 C1 I2 |
 | RR | no | off | 0 | inmediata | 15,25 | 26,0 | 2,5 | 0,129 | 12 | 5 | 0 | 45 | I2 C2 C1 I1 |
-| RR+prioridad fija | no | fija | 0 | inmediata | 12,0 | 22,75 | 12,0 | 0,118 | 12 | 5 | 0 | 48 | C1 C2 I2 I1 |
-| RR+prioridad fija | no | fija | 4 | inmediata | 14,5 | 25,25 | 7,25 | 0,129 | 12 | 5 | 0 | 45 | C1 C2 I2 I1 |
+| RR+prioridad fija | no | fija | 0 | inmediata | 12,0 | 22,75 | 12,0 | 0,118 | 7 | 0 | 0 | 48 | C1 C2 I2 I1 |
+| RR+prioridad fija | no | fija | 4 | inmediata | 14,5 | 25,25 | 7,25 | 0,129 | 11 | 4 | 0 | 45 | C1 C2 I2 I1 |
 | RR+prioridad dinamica | no | dinamica | 0 | inmediata | 15,0 | 25,75 | 6,25 | 0,129 | 12 | 5 | 0 | 45 | C2 I1 I2 C1 |
 | RR+prioridad dinamica | no | dinamica | 4 | inmediata | 15,0 | 25,75 | 3,5 | 0,129 | 12 | 5 | 0 | 45 | I2 I1 C2 C1 |
 | PRIORIDAD | no | fija | 0 | inmediata | 12,0 | 22,75 | 12,0 | 0,118 | 7 | 0 | 0 | 48 | C1 C2 I2 I1 |
@@ -40,7 +49,7 @@ Escenario `x_matriz_procesos.json`: dos procesos CPU-bound (C1 con prioridad 1, 
 | PRIORIDAD | sí | fija | 4 | inmediata | 13,75 | 24,5 | 9,75 | 0,121 | 8 | 0 | 1 | 47 | C2 C1 I2 I1 |
 | PRIORIDAD dinámica | sí | dinamica | 0 | inmediata | 13,0 | 23,75 | 10,5 | 0,121 | 8 | 0 | 1 | 47 | C2 C1 I1 I2 |
 | PRIORIDAD dinámica | sí | dinamica | 4 | inmediata | 14,75 | 25,5 | 7,25 | 0,129 | 10 | 0 | 3 | 45 | C2 C1 I1 I2 |
-| RR+prioridad fija | no | fija | 0 | recolector | 12,0 | 22,75 | 12,0 | 0,111 | 12 | 5 | 0 | 50 | C1 C2 I2 I1 |
+| RR+prioridad fija | no | fija | 0 | recolector | 12,0 | 22,75 | 12,0 | 0,111 | 7 | 0 | 0 | 50 | C1 C2 I2 I1 |
 
 **Qué observar (en este escenario):** SJF expropiativo (SRTF) da la menor espera promedio porque atiende primero las ráfagas cortas de los I/O-bound; SJF no expropiativo no mejora a FCFS porque C1 llega solo y nadie lo interrumpe. RR sin prioridades da la mejor respuesta a costa de más cambios de contexto. Con prioridad fija terminan primero C1 y C2 (prioridad alta) y los I/O-bound esperan; con RR, prioridad dinámica y aging los I/O-bound terminan primero. La política zombie retiene recursos: más interrupciones y menor throughput. Las conclusiones dependen del escenario: no son reglas generales.
 
@@ -109,3 +118,25 @@ Escenario `e1_tres_procesos_rr4.json`.
 | 4 | 2 | 5 | 17 | 8 | 8,0 | 0/3/1/1 |
 | 4 | 4 | 5 | 17 | 8 | 8,0 | 0/3/1/1 |
 | 4 | 8 | 6 | 22 | 7 | 7,33 | 4/0/0/2 |
+
+## 5. Varias CPU
+
+Escenario `c1_varias_cpu.json` (seis procesos, cola de listos global). Con más CPU baja el tiempo total, pero llega un punto en que no hay trabajo para todas y el uso por procesador cae.
+
+| CPU | Ticks | Uso de CPU | Throughput | Espera prom. | Retorno prom. | Cambios ctx | Migraciones | IRQ0 |
+|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| 1 | 52 | 100,0 % | 0,115 | 34,83 | 44,83 | 20 | 0 | 52 |
+| 2 | 27 | 96,3 % | 0,222 | 12,0 | 22,0 | 20 | 6 | 54 |
+| 3 | 18 | 96,3 % | 0,333 | 4,5 | 14,5 | 20 | 9 | 54 |
+| 4 | 16 | 81,2 % | 0,375 | 1,17 | 11,17 | 13 | 7 | 64 |
+
+## 6. Planificador de mediano plazo
+
+`p10`: tres procesos que necesitan dos páginas cada uno y solo hay tres marcos; el mediano plazo suspende para que la demanda D quepa. `p11`: memoria contigua; suspende a un proceso bloqueado para admitir a otro.
+
+| Escenario | Mediano plazo | Ticks | Fallos de página | Suspensiones | Uso de CPU | Espera prom. | Retorno prom. |
+|---|---|--:|--:|--:|--:|--:|--:|
+| `p10_mediano_hiperpaginacion.json` | off | 63 | 32 | 0 | 42,9 % | 7,0 | 58,67 |
+| `p10_mediano_hiperpaginacion.json` | on | 55 | 9 | 3 | 49,1 % | 4,33 | 43,0 |
+| `p11_mediano_admision.json` | off | 18 | 0 | 0 | 100,0 % | 2,33 | 14,33 |
+| `p11_mediano_admision.json` | on | 18 | 0 | 1 | 100,0 % | 4,33 | 14,0 |

@@ -29,19 +29,21 @@ En Windows use `py` en lugar de `python`. Solo requiere Python 3.10 o superior, 
 ## Qué simula
 
 **Procesos**
-- Estados Nuevo, Listo, Ejecutando, Bloqueado, **Zombie** y Terminado, definidos como **tabla de transiciones** (T1–T9), cada cambio con su porqué.
-- Planificación **FCFS, SJF (con y sin expropiación), Round Robin y Prioridades**, combinables con prioridad fija o **dinámica (inversa al uso de CPU)** y **aging**.
+- Estados Nuevo, Listo, Ejecutando, Bloqueado, **Zombie**, **Suspendido listo**, **Suspendido bloqueado** y Terminado, definidos como **tabla de transiciones** (T1–T13), cada cambio con su porqué.
+- Planificación **FCFS, LIFO, SJF (con y sin expropiación), Round Robin y Prioridades**, combinables con prioridad fija o **dinámica (inversa al uso de CPU)** y **aging**.
 - **Planificador y despachador separados**: el planificador muestra el momento que lo invocó (los 5 de la Sesión 6), su criterio y los candidatos; el despachador guarda y carga contextos.
-- **Planificador de largo plazo** con grado de multiprogramación; **worst time** (rechazar, truncar, cota SJF, por defecto); **señal kill**; recolección de zombies.
+- Los **tres planificadores**: largo plazo (admisión y grado de multiprogramación), **mediano plazo** (suspende y reanuda procesos contra la hiperpaginación o para admitir a otro) y corto plazo.
+- **Varias CPU** (1 a 8) con cola de listos global, timer y TLB por CPU, y migraciones.
+-  **worst time** (rechazar, truncar, cota SJF, por defecto); **señal kill**; recolección de zombies.
 
-**Interrupciones:** timer (IRQ0), disco/DMA (IRQ14), llamadas al sistema (INT 0x80), fallo de página (14), protección (13), excepción (0), worst time, señal y NMI, con prioridades, enmascaramiento y anidamiento, y un contador por tipo y por proceso.
+**Interrupciones:** timer (IRQ0), disco/DMA (IRQ14), llamadas al sistema (INT 0x80), fallo de página (14), protección (13), excepción (0), worst time, señal y NMI, con prioridades, IMR (eventos para enmascarar IRQ14), IF y anidamiento (la NMI entra aunque IF=0), y un contador por tipo y por proceso.
 
 **Memoria**
 - **MMU paginada**: VA → (p, d) → marco → PA visible en cada acceso; tabla de páginas con bits R y M; **TLB** con hit ratio; reemplazo **FIFO, LRU, Óptimo y Clock**, global o local; escritura a swap solo si M=1; marcos reservados al SO; conjunto de trabajo y EAT.
 - **MMU contigua** con base y límite y ajuste **primero, mejor, peor o siguiente** (como el ejemplo del profesor), con falta de memoria y fragmentación externa.
 - **Mapa de memoria** con registro inicial y final en hexadecimal, proceso o SO, estado del frame y estado del proceso.
 
-**Interfaz:** consola paso a paso y visor web en dos pantallas: primero se eligen los procesos y los algoritmos (planificación, paginación o contigua, reemplazo o ajuste); luego la simulación, separada en pestañas (procesos, línea de tiempo, PCB, memoria, interrupciones y métricas, bitácora) con control de velocidad.
+**Interfaz:** consola paso a paso y visor web en dos pantallas: primero se eligen los procesos y los algoritmos (planificación, paginación o contigua, reemplazo o ajuste); luego la simulación, separada en pestañas (procesos, línea de tiempo, PCB, historial, memoria, interrupciones y métricas, bitácora) con control de velocidad y el porcentaje procesado de cada proceso en CPU.
 
 ## Requisitos del curso
 
@@ -60,7 +62,7 @@ En Windows use `py` en lugar de `python`. Solo requiere Python 3.10 o superior, 
 python -m unittest discover -s pruebas -t pruebas
 ```
 
-Hay 49 pruebas. Además de la **traza dorada** del ejemplo E1, incluyen los resultados conocidos de las diapositivas:
+Hay 87 pruebas, incluidos 250 escenarios aleatorios y la validación de entradas inválidas. Además de la **traza dorada** del ejemplo E1, incluyen los resultados conocidos de las diapositivas:
 
 | Caso | Resultado |
 |---|---|
@@ -83,9 +85,9 @@ simulador/          motor (Python, sin dependencias)
   nucleo.py           ciclo principal por tick
   controlador_int.py  IRR, IMR, IF, prioridades, anidamiento; único punto de conteo
   ivt.py · isr.py     tabla de vectores y rutinas de servicio
-  cpu.py · disco.py   hardware simulado (la CPU accede a memoria a través de la MMU)
+  cpu.py · disco.py   hardware simulado: 1 a 8 CPU que acceden a memoria a través de la MMU
   procesos.py         máquina de estados, colas y planificador de largo plazo
-  planificacion/      registro de algoritmos, planificador y despachador
+  planificacion/      registro de algoritmos, planificadores de corto y mediano plazo, despachador
   memoria/            MMU paginada (gestor.py), contigua (contigua.py) y reemplazo
   contadores.py       contador de interrupciones e invariantes
   bitacora.py         bitácora transaccional y exportación JSON
@@ -95,7 +97,7 @@ simulador/          motor (Python, sin dependencias)
 visor/              visor web: configuración + simulación en pestañas
 escenarios/         entradas JSON
 pruebas/            pruebas automáticas
-docs/               guía rápida, manual, matriz de combinaciones, estado y herramientas
+docs/               guía rápida, manual, matriz, traza de E1, estado y herramientas
 ```
 
 ## Integrantes

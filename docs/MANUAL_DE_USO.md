@@ -55,8 +55,8 @@ py -m simulador.servidor --abrir
 
 Abre http://localhost:8766 (otro puerto: `--puerto 8767`; detener con Ctrl+C). Si el puerto ya lo usa otro servidor, no arranca y lo avisa. El visor tiene dos pantallas, como el ejemplo del profesor:
 
-1. **Configuración.** Se elige un escenario de ejemplo (sus procesos aparecen en una tabla editable: PID, llegada, prioridad, burst-time, tamaño, E/S y guion; *+ Añadir proceso* agrega filas), el **algoritmo de planificación** (FCFS, SJF, Round Robin o Prioridades, con quantum, expropiación, prioridad fija o dinámica y aging) y la **gestión de memoria** (paginación con reemplazo FIFO, LRU, Óptimo o Clock, o asignación contigua con primer, mejor, peor o siguiente ajuste). *Iniciar simulación* la ejecuta.
-2. **Simulación.** Arriba quedan siempre visibles los **algoritmos en uso**, los controles de reproducción y el paso actual con su porqué. El resto está separado en pestañas: *Procesos* (mapa de estados y flujo de la CPU), *Línea de tiempo*, *PCB*, *Memoria* (mapa, MMU, tabla de páginas y TLB), *Interrupciones y métricas* y *Bitácora*. Al reproducir, la página no se desplaza: solo se mueve la tabla de la pestaña abierta. *Cambiar algoritmos* vuelve a la configuración.
+1. **Configuración.** Se elige un escenario de ejemplo (sus procesos aparecen en una tabla editable: PID, llegada, prioridad, burst-time, tamaño, E/S y guion; *+ Añadir proceso* agrega filas), el **algoritmo de planificación** (FCFS, LIFO, SJF, Round Robin o Prioridades, con quantum, expropiación, prioridad fija o dinámica y aging; en *Opciones avanzadas*, el planificador de mediano plazo, el número de CPU, el grado de multiprogramación, el worst time y el zombie) y la **gestión de memoria** (paginación con reemplazo FIFO, LRU, Óptimo o Clock, o asignación contigua con primer, mejor, peor o siguiente ajuste). *Iniciar simulación* la ejecuta.
+2. **Simulación.** Arriba quedan siempre visibles los **algoritmos en uso**, los controles de reproducción y el paso actual con su porqué. El resto está separado en pestañas: *Procesos* (mapa de estados y flujo de la CPU, con el porcentaje procesado de cada proceso en CPU), *Línea de tiempo*, *PCB*, *Historial* (procesos finalizados, con su tiempo final y cómo terminaron), *Memoria* (mapa, MMU, tabla de páginas y TLB), *Interrupciones y métricas* y *Bitácora*. Al reproducir, la página no se desplaza: solo se mueve la tabla de la pestaña abierta. *Cambiar algoritmos* vuelve a la configuración.
 
 **Apariencia.** El visor sigue el sistema de diseño de [`design-system/simulador-so/MASTER.md`](../design-system/simulador-so/MASTER.md): tema oscuro por defecto y un botón (☀ / ☾) en la cabecera para el tema claro, útil con proyector; la elección se recuerda en cada navegador. Las fuentes (IBM Plex Sans y JetBrains Mono) se cargan de Google Fonts; sin internet se usan las del sistema.
 
@@ -64,8 +64,9 @@ Abre http://localhost:8766 (otro puerto: `--puerto 8767`; detener con Ctrl+C). S
 
 | Panel | Qué muestra |
 |---|---|
-| Mapa de estados | Los estados (incluido ZOMBIE) con las transiciones rotuladas; la última resaltada en naranja |
-| Flujo de la CPU | Cola de nuevos → cola de listos → planificador → despachador → CPU (modo usuario o kernel) → controlador de interrupciones; se ilumina la etapa que actúa |
+| Mapa de estados | Los estados con las transiciones rotuladas; la última resaltada en naranja. ZOMBIE y los suspendidos aparecen solo si la configuración los usa |
+| Flujo de la CPU | Cola de nuevos → suspendidos (mediano plazo) → cola de listos → planificador → despachador → cada CPU con su proceso, quantum y barra de porcentaje procesado → controlador de interrupciones (con el IMR); se ilumina la etapa que actúa |
+| Historial | Procesos finalizados en orden: llegada, burst-time, porcentaje procesado, tiempo final, retorno, espera, respuesta y cómo terminaron |
 | Línea de tiempo | Una fila por proceso con su estado en cada tick, y una fila con las interrupciones del tick (T timer, E E/S, S syscall, F fallo, X excepción, N NMI, W worst time, K kill, P protección). Clic en una celda para saltar a ese tick |
 | PCB | PID, estado, PC, prioridad, ráfaga, restante, CPU usado, quantum, espera, interrupciones, cambios de contexto, E/S, clase, padre (y base/límite en contigua) |
 | Mapa de memoria | N.º de frame o región, registro inicial, registro final (hexadecimal), proceso o SO, página, estado del frame y **estado del proceso dueño** |
@@ -99,12 +100,14 @@ Todos se pueden poner en la sección `config` del JSON o en la línea de comando
 
 | Parámetro | Valores | Por defecto | Efecto |
 |---|---|---|---|
-| `planificador` | `FCFS`, `SJF`, `RR`, `PRIORIDAD` | `RR` | Criterio de elección |
+| `planificador` | `FCFS`, `LIFO`, `SJF`, `RR`, `PRIORIDAD` | `RR` | Criterio de elección. `LIFO`: el último que entró a la cola sale primero (como el ejemplo del profesor) |
 | `quantum` | entero ≥ 1 | 4 | Solo RR |
 | `expropiativo` | `si`, `no` | según el algoritmo | Expropiación por llegada: SJF expropiativo = SRTF; PRIORIDAD lo es por defecto |
 | `prioridad` | `off`, `fija`, `dinamica` | `off` | Se combina con **cualquier** algoritmo (RR + prioridades = `--prioridad fija`). Menor número = mayor prioridad. `dinamica`: baja la prioridad de quien usa mucha CPU y sube la de quien se bloquea por E/S |
 | `aging` | entero ≥ 0 | 0 | Cada N ticks en LISTO la prioridad mejora 1 nivel |
-| `grado_multiprogramacion` | entero ≥ 0 | 0 (sin límite) | Planificador de largo plazo: máximo de procesos admitidos |
+| `grado_multiprogramacion` | entero ≥ 0 | 0 (sin límite) | Planificador de largo plazo: máximo de procesos en memoria |
+| `mediano_plazo` | `off`, `on` | `off` | Planificador de mediano plazo: suspende procesos (a swap) cuando un nuevo no entra y hay un bloqueado ocupando lugar, o cuando la demanda D = Σ\|W(t, Δ)\| supera los marcos (hiperpaginación); los reanuda cuando vuelven a caber. Estados SUSPENDIDO_LISTO y SUSPENDIDO_BLOQUEADO (T10–T13). La copia a swap no consume ticks |
+| `cpus` | 1 a 8 | 1 | Procesadores con una cola de listos global. Cada CPU tiene su timer local y su TLB; las interrupciones externas las atiende la CPU0. Con prioridades expropiativas se expropia al peor de los que ejecutan |
 
 ### 3.2 Tiempos y procesos
 
@@ -150,7 +153,8 @@ Todos se pueden poner en la sección `config` del JSON o en la línea de comando
 
 - **Notación corta:** `burst` (ticks de CPU), `tamano` (bytes; define cuántas páginas usa), `prioridad`, `llegada` y opcionalmente `es` (después de qué tick de su ráfaga hace una lectura de disco).
 - **Guion (modo avanzado):** `cpu:p` cómputo en la página *p* · `write:p` escritura (activa el bit M) · `read:p` lectura de disco · `syscall:p:getpid` llamada sin espera · `div0:p` división por cero · `exit:p` fin. En lugar de la página se puede dar una dirección: `cpu:@13322`.
-- **Eventos externos:** `NMI` y `KILL` (con `pid`).
+- **Eventos externos:** `NMI`, `KILL` (con `pid`), `MASCARA` y `DESMASCARA` (escriben IRQ14 en el IMR: mientras está enmascarada, los fines de disco esperan en el IRR; todo `MASCARA` necesita un `DESMASCARA` posterior).
+- **Límites:** hasta 50 procesos y 5000 instrucciones en total, PID de hasta 12 caracteres (letra inicial; no se permiten `SO`, `SISTEMA` ni `INIT`), hasta 8 CPU y `max_ticks` ≤ 20 000. Un proceso que no cabe en toda la memoria contigua se rechaza al llegar. Cualquier dato inválido da un mensaje que dice qué campo corregir.
 
 ## 5. Escenarios incluidos
 
@@ -165,9 +169,15 @@ Todos se pueden poner en la sección `config` del JSON o en la línea de comando
 | `p6_worst_time.json` | Worst time de 50 | `--worst-time-modo truncar` |
 | `p7_zombie_kill.json` | Zombie y señal kill | `--politica-zombie inmediata` |
 | `p8_largo_plazo.json` | Grado de multiprogramación | `--grado-multiprogramacion 0` |
+| `p9_lifo.json` | LIFO frente a FCFS | `--planificador FCFS` |
+| `p10_mediano_hiperpaginacion.json` | El mediano plazo reduce la multiprogramación: 32 → 9 fallos de página | `--mediano-plazo off` |
+| `p11_mediano_admision.json` | El mediano plazo saca a un bloqueado para admitir a otro (T11, T12, T13) | `--mediano-plazo off` |
+| `i1_todas_las_interrupciones.json` | Los 9 tipos de interrupción, NMI anidada con IF=0, IRQ14 enmascarada en el IMR e interrupciones sin cambio de proceso | — |
+| `c1_varias_cpu.json` | Varias CPU con cola global: 52, 27 y 16 ticks | `--cpus 1`, `2`, `4` |
 | `m1_reemplazo_semana14.json` | Cadena 7 0 1 2 0 3 0 4 2 3 0 3 2 | `--reemplazo FIFO`, `LRU`, `OPTIMO`, `CLOCK` |
 | `m2_memoria_contigua.json` | Memoria contigua, falta de memoria, fragmentación, protección | `--ajuste mejor`, `peor`, `siguiente` |
 | `m3_tlb_bits_local.json` | TLB, bits R y M, marcos del SO, alcance local | `--tlb 0`, `--alcance global` |
+| `m4_tlb_fallo_y_swap.json` | Fallo de TLB que no es fallo de página; escritura a swap solo si M=1 | `--tlb 0` |
 | `s1`, `s3b`, `s6`, `s8` | Cambio de contexto, Belady, FCFS frente a RR, hiperpaginación | ver README |
 | `x_matriz_procesos.json` | Escenario de la matriz de combinaciones | `docs/MATRIZ_COMBINACIONES.md` |
 
@@ -182,12 +192,16 @@ Todos se pueden poner en la sección `config` del JSON o en la línea de comando
 | **SJF expropiativo** | `--planificador SJF --expropiativo si` | Pasos TRANS "expropiación" en los momentos 3 y 4 |
 | **Cambiar la memoria** | `--reemplazo CLOCK --alcance local --tlb 4`, o `--mmu contigua --ajuste mejor` | Mapa de memoria, MMU y resumen de memoria |
 | **Limitar la multiprogramación** | `--grado-multiprogramacion 2` | Cola de nuevos y pasos del planificador de largo plazo |
+| **Planificador de mediano plazo** | `--mediano-plazo on` (escenarios `p10` y `p11`) | Estados suspendidos en el mapa, cola de suspendidos y pasos PLAN del mediano plazo con la demanda D |
+| **Más de un procesador** | `--cpus 2` o `--cpus 4` (escenario `c1`) | Una barra por CPU en el flujo, migraciones en el resumen y uso de CPU por procesador |
+| **LIFO** | `--planificador LIFO` | Paso PLAN: elige al último que entró a la cola |
+| **Enmascarar una interrupción** | eventos `MASCARA` / `DESMASCARA` (escenario `i1`) | Pasos del controlador con el IMR; las IRQ14 esperan y se atienden al quitar la máscara |
 
 ### 6.1 Cambios de código (si el pedido no es un parámetro)
 
 | Pedido | Dónde | Cómo |
 |---|---|---|
-| **Nuevo estado o transición** | `simulador/modelos.py` | Agregar el valor a `Estado` y la fila a `TRANSICIONES` (origen, destino → id, rótulo). Para dibujarlo, una posición en `POS` de `visor/visor.js` |
+| **Nuevo estado o transición** | `simulador/modelos.py` | Agregar el valor a `Estado` y la fila a `TRANSICIONES` (origen, destino → id, rótulo). Para dibujarlo, una posición en `POS` y una ruta en `RUTAS` de `visor/visor.js` |
 | **Nuevo algoritmo de planificación** | `simulador/planificacion/base.py` | Una entrada en `ALGORITMOS` (criterio, quantum, expropiativo). Config, CLI y visor la leen solos |
 | **Nueva política de reemplazo** | `simulador/memoria/reemplazo.py` | Una función y su entrada en `POLITICAS` y `CRITERIOS` |
 | **Nuevo tipo de interrupción** | `modelos.TipoInt`, `ivt.ENTRADAS`, una ISR en `isr.py` | El contador y el visor la muestran automáticamente |
@@ -198,13 +212,19 @@ Todos se pueden poner en la sección `config` del JSON o en la línea de comando
 - **ISR del timer A/B/C/D:** continúa / expropia / renueva el quantum / sin proceso.
 - **Expropiaciones:** por quantum (timer) y por llegada o prioridad.
 - **Memoria:** fallos, reemplazos, escrituras a swap, tasa de fallos y EAT; con TLB, aciertos, fallos y hit ratio. En contigua: rechazos por falta de memoria y fragmentación externa.
-- **Métricas:** espera, retorno, respuesta, utilización de CPU y throughput (los cinco criterios de la Sesión 6 – Planificación).
+- **Métricas:** espera, retorno, respuesta, utilización de CPU (por procesador) y throughput (los cinco criterios de la Sesión 6 – Planificación).
+- **Mediano plazo y varias CPU:** suspensiones y reanudaciones; migraciones entre CPU.
+- **ATENCIÓN … max_ticks:** la simulación se detuvo en el tope sin que terminaran todos los procesos (súbalo con `max_ticks` en el JSON).
 
 ## 8. Pruebas y matriz
 
 ```bash
 py -m unittest discover -s pruebas -t pruebas
 py docs/herramientas/matriz.py
+py docs/herramientas/exportar_traza.py
+py pruebas/test_robustez.py 3000
 ```
 
-La primera corre las 49 pruebas automáticas, que incluyen los ejemplos de las diapositivas. La segunda regenera `docs/MATRIZ_COMBINACIONES.md`.
+- La primera corre las **87 pruebas automáticas**: la traza dorada de E1, los ejemplos de las diapositivas, cada algoritmo y opción, 250 escenarios aleatorios, todos los escenarios con cada algoritmo y con 2 CPU, y las entradas inválidas.
+- La segunda regenera `docs/MATRIZ_COMBINACIONES.md`; la tercera, `docs/TRAZA_E1.md` (la traza de E1 en tablas, para el informe).
+- La cuarta es una búsqueda larga de errores con N escenarios aleatorios: comprueba que nada se cae, que todo termina, que los contadores cuadran, que no quedan marcos ni operaciones de disco colgadas y que ninguna CPU queda ociosa con procesos listos.

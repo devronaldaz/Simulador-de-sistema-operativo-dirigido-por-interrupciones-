@@ -28,11 +28,11 @@ def tabla_procesos() -> list[str]:
              "| Throughput | Cambios ctx | Exprop. quantum | Exprop. llegada | Interrup. | Orden de fin |",
              "|---|---|---|--:|---|--:|--:|--:|--:|--:|--:|--:|--:|---|"]
     combinaciones = []
-    for alg, exp, prio, aging in itertools.product(["FCFS", "SJF", "RR", "PRIORIDAD"], [False, True],
+    for alg, exp, prio, aging in itertools.product(["FCFS", "LIFO", "SJF", "RR", "PRIORIDAD"], [False, True],
                                                    ["off", "fija", "dinamica"], [0, 4]):
         if alg == "RR" and exp:                     # RR ya expropia por quantum
             continue
-        if alg == "FCFS" and exp and prio == "off":  # sin criterio no hay a quién preferir
+        if alg in ("FCFS", "LIFO") and exp and prio == "off":  # sin criterio no hay a quién preferir
             continue
         if alg == "PRIORIDAD" and prio == "off":    # PRIORIDAD siempre usa prioridad
             continue
@@ -85,6 +85,29 @@ def tabla_timer() -> list[str]:
     return filas
 
 
+def tabla_cpus() -> list[str]:
+    filas = ["| CPU | Ticks | Uso de CPU | Throughput | Espera prom. | Retorno prom. | Cambios ctx | Migraciones | IRQ0 |",
+             "|--:|--:|--:|--:|--:|--:|--:|--:|--:|"]
+    for cpus in (1, 2, 3, 4):
+        r = correr("c1_varias_cpu.json", cpus=cpus)
+        p = r["promedios"]
+        filas.append(f"| {cpus} | {r['ticks']} | {fmt(r['uso_cpu'])} % | {fmt(r['throughput'])} | {fmt(p['espera'])} "
+                     f"| {fmt(p['retorno'])} | {r['cambios_contexto']} | {r['migraciones']} | {r['interrupciones_timer']} |")
+    return filas
+
+
+def tabla_mediano() -> list[str]:
+    filas = ["| Escenario | Mediano plazo | Ticks | Fallos de página | Suspensiones | Uso de CPU | Espera prom. | Retorno prom. |",
+             "|---|---|--:|--:|--:|--:|--:|--:|"]
+    for escenario in ("p10_mediano_hiperpaginacion.json", "p11_mediano_admision.json"):
+        for modo in ("off", "on"):
+            r = correr(escenario, mediano_plazo=modo)
+            p = r["promedios"]
+            filas.append(f"| `{escenario}` | {modo} | {r['ticks']} | {r['fallos_pagina']} | {r['suspensiones']} "
+                         f"| {fmt(r['uso_cpu'])} % | {fmt(p['espera'])} | {fmt(p['retorno'])} |")
+    return filas
+
+
 def main() -> None:
     texto = [
         "# Matriz de combinaciones",
@@ -123,6 +146,20 @@ def main() -> None:
         "Escenario `e1_tres_procesos_rr4.json`.",
         "",
         *tabla_timer(),
+        "",
+        "## 5. Varias CPU",
+        "",
+        "Escenario `c1_varias_cpu.json` (seis procesos, cola de listos global). Con más CPU baja el tiempo total, pero "
+        "llega un punto en que no hay trabajo para todas y el uso por procesador cae.",
+        "",
+        *tabla_cpus(),
+        "",
+        "## 6. Planificador de mediano plazo",
+        "",
+        "`p10`: tres procesos que necesitan dos páginas cada uno y solo hay tres marcos; el mediano plazo suspende "
+        "para que la demanda D quepa. `p11`: memoria contigua; suspende a un proceso bloqueado para admitir a otro.",
+        "",
+        *tabla_mediano(),
         "",
     ]
     destino = RAIZ / "docs" / "MATRIZ_COMBINACIONES.md"

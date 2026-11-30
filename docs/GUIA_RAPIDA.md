@@ -43,13 +43,13 @@ La terminal muestra `Visor en http://localhost:8766  (Ctrl+C para detener)` y se
 **Pantalla 1 · Configuración**
 
 1. **Procesos a simular:** elija un escenario de ejemplo. Sus procesos aparecen en la tabla y se pueden editar; *+ Añadir proceso* agrega filas y la ✕ quita una.
-2. **Gestión de procesos:** elija FCFS, SJF, Round Robin o Prioridades, y ajuste quantum, expropiación, prioridad y aging.
+2. **Gestión de procesos:** elija FCFS, LIFO, SJF, Round Robin o Prioridades, y ajuste quantum, expropiación, prioridad y aging. En *Opciones avanzadas* están el planificador de mediano plazo, el número de CPU, el grado de multiprogramación, el worst time y el zombie.
 3. **Gestión de memoria:** paginación (reemplazo FIFO, LRU, Óptimo o Clock) o contigua (primer, mejor, peor o siguiente ajuste).
 4. Pulse **Iniciar simulación** en la barra de abajo, que resume lo elegido.
 
 **Pantalla 2 · Simulación**
 
-Arriba quedan siempre los algoritmos en uso, los controles y el paso actual con su porqué. Abajo, las pestañas *Procesos*, *Línea de tiempo*, *PCB*, *Memoria*, *Interrupciones y métricas* y *Bitácora*.
+Arriba quedan siempre los algoritmos en uso, los controles y el paso actual con su porqué. Abajo, las pestañas *Procesos* (con el porcentaje procesado de cada proceso en CPU), *Línea de tiempo*, *PCB*, *Historial* (procesos finalizados), *Memoria*, *Interrupciones y métricas* y *Bitácora*.
 
 | Acción | Botón | Teclado |
 |---|---|---|
@@ -99,5 +99,9 @@ Sin servidor, el visor muestra la simulación de ese escenario, pero la pantalla
 | `No se pudo simular: el guion de P1 debe terminar en exit o div0` | Un guion de la tabla no termina en `exit` o `div0` | Agregar `exit:0` al final del guion, o vaciarlo para que se genere con el burst-time |
 | `No se pudo simular: PID repetido: P1` | Dos filas tienen el mismo PID | Cambiar uno de los PID |
 | `No se pudo simular: el escenario no tiene procesos` | Se quitaron todas las filas | Añadir al menos un proceso |
+| `No se pudo simular: PID inválido …` | El PID empieza con un número, tiene espacios o es `SO`, `SISTEMA` o `INIT` | Usar algo como `P1` o `Editor` |
+| `No se pudo simular: … debe ser un número entero` | Un campo numérico tiene texto o decimales | Escribir un entero |
+| `No se pudo simular: escenario demasiado grande` | Más de 50 procesos o 5000 instrucciones en total | Reducir los procesos o el burst-time |
+| El resumen dice *se llegó al máximo de ticks* | La simulación se cortó en `max_ticks` | Subir `max_ticks` en el JSON del escenario |
 | Después de actualizar el código se ve la versión anterior | El navegador guardó la página en caché | Recargar con **Ctrl + F5** |
 | `--visor` no se refleja en el navegador | El visor ya estaba abierto | Recargar la página |
