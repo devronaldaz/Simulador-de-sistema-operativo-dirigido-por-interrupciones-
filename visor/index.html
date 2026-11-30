@@ -81,6 +81,11 @@
         <summary>Opciones avanzadas de procesos</summary>
         <div class="fila-campos">
           <label>Grado de multiprogramación (0 = sin límite) <input type="number" id="grado_multiprogramacion" min="0"></label>
+          <label>Planificador de mediano plazo
+            <select id="mediano_plazo"><option value="off">desactivado</option>
+              <option value="on">activado (suspender y reanudar)</option></select>
+          </label>
+          <label>Número de CPU <input type="number" id="cpus" min="1" max="8"></label>
           <label>Worst time (0 = no) <input type="number" id="worst_time" min="0"></label>
           <label>Si excede el worst time
             <select id="worst_time_modo"><option value="rechazar">rechazar</option><option value="truncar">truncar</option>
@@ -166,6 +171,7 @@
       <button role="tab" id="tab-procesos" aria-controls="p-procesos" data-pestana="procesos" class="activa">Procesos</button>
       <button role="tab" id="tab-linea" aria-controls="p-linea" data-pestana="linea">Línea de tiempo</button>
       <button role="tab" id="tab-pcb-tab" aria-controls="p-pcb-tab" data-pestana="pcb-tab">PCB</button>
+      <button role="tab" id="tab-historial" aria-controls="p-historial" data-pestana="historial">Historial</button>
       <button role="tab" id="tab-memoria" aria-controls="p-memoria" data-pestana="memoria">Memoria</button>
       <button role="tab" id="tab-ints" aria-controls="p-ints" data-pestana="ints">Interrupciones y métricas</button>
       <button role="tab" id="tab-bitacora" aria-controls="p-bitacora" data-pestana="bitacora">Bitácora</button>
@@ -198,6 +204,14 @@
       <div class="caja">
         <h2>Bloques de control de proceso (PCB)</h2>
         <div class="tabla"><table id="pcb"></table></div>
+      </div>
+    </section>
+
+    <section class="panel" role="tabpanel" aria-labelledby="tab-historial" id="p-historial" hidden>
+      <div class="caja">
+        <h2>Historial de procesos</h2>
+        <p id="historial-resumen" class="sub"></p>
+        <div class="tabla"><table id="historial"></table></div>
       </div>
     </section>
 

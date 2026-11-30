@@ -7,7 +7,10 @@
 const POS = {   // posición de cada estado en el mapa (x, y de la esquina)
   NUEVO: [20, 30], TERMINADO: [600, 30], LISTO: [150, 160], EJECUTANDO: [430, 160],
   BLOQUEADO: [290, 290], ZOMBIE: [620, 290],
+  SUSPENDIDO_LISTO: [60, 430], SUSPENDIDO_BLOQUEADO: [390, 430],
 };
+const CORTO = { SUSPENDIDO_LISTO: 'SUSP. LISTO', SUSPENDIDO_BLOQUEADO: 'SUSP. BLOQ.' };   // nombre que cabe en la caja
+const nombreEstado = e => CORTO[e] || e;
 const W = 160, H = 70;
 const RUTAS = {  // trazados a mano para las transiciones conocidas; las demás van en línea recta
   T1: { d: 'M100,100 L200,158', lx: 112, ly: 140, a: 'end' },
@@ -19,6 +22,10 @@ const RUTAS = {  // trazados a mano para las transiciones conocidas; las demás 
   T7: { d: 'M570,232 L650,288', lx: 625, ly: 252, a: 'start' },
   T8: { d: 'M700,288 L690,102', lx: 702, ly: 200, a: 'start' },
   T9: { d: 'M180,55 L598,55', lx: 390, ly: 47, a: 'middle' },
+  T10: { d: 'M180,232 L180,428', lx: 172, ly: 372, a: 'end' },
+  T11: { d: 'M430,362 L455,428', lx: 456, ly: 398, a: 'start' },
+  T12: { d: 'M388,465 L222,465', lx: 305, ly: 457, a: 'middle' },
+  T13: { d: 'M80,428 Q60,270 148,205', lx: 4, ly: 258, a: 'start' },
 };
 const TIPOS_INT = { TIMER: 'T', ES_DMA: 'E', SYSCALL: 'S', FALLO_PAG: 'F', EXCEPCION: 'X', NMI: 'N',
                     WORST_TIME: 'W', SENAL: 'K', PROTECCION: 'P' };
@@ -28,28 +35,42 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const color = est => `var(--${est})`;
 
+// Solo se dibujan los estados que la configuración usa (ZOMBIE y los suspendidos son opcionales).
+function estadosVisibles(datos) {
+  const c = datos.config, usados = new Set();
+  for (const s of datos.instantaneas) for (const e of Object.values(s.estados)) usados.add(e);
+  for (const p of datos.pasos) if (p.transicion) usados.add(p.transicion.a);
+  return datos.estados.filter(e => usados.has(e) ||
+    (e === 'ZOMBIE' ? c.politica_zombie === 'recolector'
+      : e.startsWith('SUSPENDIDO') ? c.mediano_plazo === 'on' : true));
+}
+// Las trazas anteriores a la v2.1 no traen `cpus`: tenían una sola CPU.
+const cpusDe = v => v.cpus || [{ nombre: 'CPU', pid: v.cpu, quantum: v.quantum }];
+
 // ---------------------------------------------------------------- mapa de estados
 function dibujarMapa() {
   const svg = $('svg-estados');
-  const estados = traza ? traza.estados : Object.keys(POS);
+  const estados = traza ? traza.estados : ['NUEVO', 'LISTO', 'EJECUTANDO', 'BLOQUEADO', 'TERMINADO'];
   const trans = traza ? traza.transiciones : [];
+  svg.setAttribute('viewBox', estados.some(e => e.startsWith('SUSPENDIDO')) ? '0 0 800 515' : '0 0 800 380');
   let html = '<defs><marker id="flecha" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" ' +
     'markerWidth="12" markerHeight="12" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>';
+  let rotulos = '';     // se dibujan al final, encima de las líneas
   for (const t of trans) {
     let r = RUTAS[t.id];
     if (!r) {   // transición nueva sin trazado: línea recta entre centros
       const [x1, y1] = POS[t.de] || [0, 0], [x2, y2] = POS[t.a] || [0, 0];
       r = { d: `M${x1 + W / 2},${y1 + H / 2} L${x2 + W / 2},${y2 + H / 2}`, lx: (x1 + x2) / 2 + W / 2, ly: (y1 + y2) / 2 + H / 2, a: 'middle' };
     }
-    html += `<path id="ar-${t.id}" class="arista" d="${r.d}" marker-end="url(#flecha)" style="color:var(--suave)"/>` +
-      `<text id="et-${t.id}" class="etiqueta" x="${r.lx}" y="${r.ly}" text-anchor="${r.a}">${t.id} ${esc(t.rotulo)}</text>`;
+    html += `<path id="ar-${t.id}" class="arista" d="${r.d}" marker-end="url(#flecha)" style="color:var(--suave)"/>`;
+    rotulos += `<text id="et-${t.id}" class="etiqueta" x="${r.lx}" y="${r.ly}" text-anchor="${r.a}">${t.id} ${esc(t.rotulo)}</text>`;
   }
   for (const nombre of estados) {
     const [x, y] = POS[nombre] || [20, 300];
     html += `<g class="estado" id="es-${nombre}"><rect x="${x}" y="${y}" width="${W}" height="${H}" rx="10" style="stroke:${color(nombre)}"/>` +
-      `<text class="nombre" x="${x + W / 2}" y="${y + 22}">${nombre}</text><g class="fichas-svg"></g></g>`;
+      `<text class="nombre" x="${x + W / 2}" y="${y + 22}">${nombreEstado(nombre)}</text><g class="fichas-svg"></g></g>`;
   }
-  svg.innerHTML = html;
+  svg.innerHTML = html + rotulos;
 }
 
 function ultimaTransicion(hasta) {
@@ -91,21 +112,26 @@ function pintarMapa(paso) {
 // ---------------------------------------------------------------- flujo, colas, contadores
 function pintarFlujo(paso) {
   const v = paso.vista, tipo = paso.tipo_paso;
+  const corto = paso.componente.startsWith('Planificador de corto plazo');
   const activa = { cola: tipo === 'TRANS' && paso.transicion && paso.transicion.a === 'LISTO',
-    plan: tipo === 'PLAN' || tipo === 'SCHED', desp: tipo === 'TRANS' && paso.transicion && paso.transicion.id === 'T2',
-    cpu: tipo === 'EXEC', ctrl: tipo === 'INT' };
+    plan: (tipo === 'PLAN' && corto) || (tipo === 'SCHED' && paso.componente.startsWith('Planificador')),
+    largo: tipo === 'PLAN' && paso.componente.includes('largo plazo'),
+    mediano: tipo === 'PLAN' && paso.componente.includes('mediano plazo'), desp: tipo === 'TRANS' && paso.transicion && paso.transicion.id === 'T2',
+    cpu: tipo === 'EXEC', ctrl: tipo === 'INT' || paso.componente === 'Ctrl. de interrupciones' };
   const fichas = l => l.length ? l.map(p => `<span class="chip">${p}</span>`).join(' ') : '<span class="vacio">vacía</span>';
   const etapa = (clave, titulo, cuerpo) => `<div class="etapa${activa[clave] ? ' activa' : ''}"><b>${titulo}</b>${cuerpo}</div>`;
-  const pcb = v.cpu ? v.pcb[v.cpu] : null;
+  const suspendidos = v.suspendidos || [];
   $('flujo').innerHTML =
-    (v.nuevos.length ? etapa('x', 'Cola de nuevos (largo plazo)', fichas(v.nuevos)) + '<div class="flecha">↓</div>' : '') +
+    (v.nuevos.length ? etapa('largo', 'Cola de nuevos (largo plazo)', fichas(v.nuevos)) + '<div class="flecha">↓</div>' : '') +
+    (traza.config.mediano_plazo === 'on' ? etapa('mediano', 'Suspendidos en swap (mediano plazo)',
+      suspendidos.length ? fichas(suspendidos) : '<span class="vacio">ninguno</span>') + '<div class="flecha">↓</div>' : '') +
     etapa('cola', 'Cola de listos', fichas(v.listos)) + '<div class="flecha">↓</div>' +
-    etapa('plan', `Planificador · ${esc(traza.planificador)}`, tipo === 'PLAN' ? esc(paso.despues) : '<span class="vacio">elige quién va</span>') +
+    etapa('plan', `Planificador · ${esc(traza.planificador)}`, tipo === 'PLAN' && corto ? esc(paso.despues) : '<span class="vacio">elige quién va</span>') +
     '<div class="flecha">↓</div>' +
     etapa('desp', 'Despachador', '<span class="vacio">cambia el contexto</span>') + '<div class="flecha">↓</div>' +
-    etapa('cpu', `CPU · modo ${v.modo}`, v.cpu ? `<span class="chip">${v.cpu}</span> PC=${pcb.pc}` +
-      (v.quantum ? ` · quantum ${v.quantum}` : '') : '<span class="vacio">libre / ociosa</span>') +
-    etapa('ctrl', 'Controlador de interrupciones', paso.tipo_paso === 'INT' ? `INT #${paso.int_id} · ${paso.int_tipo}` : '<span class="vacio">—</span>');
+    etapa('cpu', `${cpusDe(v).length > 1 ? `${cpusDe(v).length} CPU` : 'CPU'} · modo ${v.modo}`, cpusDe(v).map(c => progreso(c, v)).join('')) +
+    etapa('ctrl', 'Controlador de interrupciones', (tipo === 'INT' ? `INT #${paso.int_id} · ${paso.int_tipo}` : '<span class="vacio">—</span>') +
+      (v.imr && v.imr.length ? `<div>Enmascaradas (IMR): ${v.imr.map(esc).join(', ')}</div>` : ''));
   $('disco').innerHTML = v.disco.length
     ? v.disco.map(d => `<div><span class="chip">${d.pid}</span> ${d.tipo === 'read' ? 'lectura' : 'carga de página (DMA)'} hasta t=${d.fin}</div>`).join('')
     : '<span class="vacio">vacía</span>';
@@ -116,16 +142,47 @@ function pintarFlujo(paso) {
     `<tr><th>Total</th><th>${c.total}</th></tr></tbody></table>` +
     '<div style="margin-top:4px">' + Object.entries(v.por_proceso).map(([p, n]) => `${p}=${n}`).join(' · ') + '</div>';
   const pcbs = Object.values(v.pcb), tick = Math.max(v.tick, 1);
-  const term = pcbs.filter(p => p.estado === 'TERMINADO').length;
+  const term = pcbs.filter(p => p.estado === 'TERMINADO' && (p.fin === undefined || p.primer_despacho !== null)).length;
   const usado = pcbs.reduce((a, p) => a + p.cpu_usado, 0);
   const vivos = pcbs.filter(p => p.estado !== 'NUEVO');
   const espera = vivos.length ? (vivos.reduce((a, p) => a + p.espera, 0) / vivos.length).toFixed(2) : '—';
   $('metricas').innerHTML = `<table><tbody>
-    <tr><td>Utilización de CPU</td><td>${(100 * usado / tick).toFixed(1)} %</td></tr>
+    <tr><td>Utilización de CPU</td><td>${(100 * usado / (tick * cpusDe(v).length)).toFixed(1)} %</td></tr>
     <tr><td>Rendimiento (throughput)</td><td>${(term / tick).toFixed(3)} proc/tick</td></tr>
     <tr><td>Espera promedio hasta ahora</td><td>${espera}</td></tr>
     <tr><td>Cambios de contexto</td><td>${v.cambios_contexto}</td></tr>
+    ${traza.config.mediano_plazo === 'on' ? `<tr><td>Suspendidos ahora</td><td>${(v.suspendidos || []).length}</td></tr>` : ''}
     <tr><td>Terminados</td><td>${term} de ${pcbs.length}</td></tr></tbody></table>`;
+}
+
+// Proceso actual de cada CPU, con su porcentaje procesado (como el ejemplo del profesor).
+function porcentaje(p) { return p.pasos_total ? Math.min(100, Math.round(100 * p.cpu_usado / p.pasos_total)) : 0; }
+function progreso(cpu, v) {
+  const nombre = cpusDe(v).length > 1 ? `<span class="mono">${cpu.nombre}</span> ` : '';
+  if (!cpu.pid) return `<div class="proceso-actual">${nombre}<span class="vacio">libre / ociosa</span></div>`;
+  const p = v.pcb[cpu.pid], pct = porcentaje(p);
+  return `<div class="proceso-actual">${nombre}<span class="chip">${p.pid}</span> PC=${p.pc}` +
+    (cpu.quantum ? ` · quantum ${cpu.quantum}` : '') +
+    `<div class="barra-progreso" role="progressbar" aria-label="Porcentaje procesado de ${p.pid}" aria-valuemin="0" ` +
+    `aria-valuemax="100" aria-valuenow="${pct}"><span style="width:${pct}%"></span></div>` +
+    `<span class="pct">${pct} % procesado (${p.cpu_usado} de ${p.pasos_total ?? p.burst} instrucciones)</span></div>`;
+}
+
+function pintarHistorial(paso) {
+  const pcbs = Object.values(paso.vista.pcb);
+  const fin = pcbs.filter(p => p.fin !== null && p.fin !== undefined)
+    .sort((a, b) => a.fin - b.fin || traza.procesos.indexOf(a.pid) - traza.procesos.indexOf(b.pid));
+  $('historial-resumen').innerHTML = `Procesos finalizados: <b>${fin.length} de ${pcbs.length}</b> · Tiempo transcurrido: <b>${paso.tick} ticks</b>`;
+  $('historial').innerHTML = '<thead><tr><th>N.º</th><th>Proceso</th><th>Llegada</th><th>Burst-time</th><th>Procesado</th>' +
+    '<th>Tiempo final</th><th>Retorno</th><th>Espera</th><th>Respuesta</th><th>Estado</th><th>Cómo finalizó</th></tr></thead><tbody>' +
+    (fin.length ? fin.map((p, k) => {
+      const rechazado = p.primer_despacho === null && p.cambios_contexto === 0;
+      return `<tr><td>${k + 1}</td><td><b>${p.pid}</b></td><td>${p.llegada}</td><td>${p.burst}</td><td>${porcentaje(p)} %</td>` +
+        `<td>${p.fin}</td><td>${rechazado ? '—' : p.fin - p.llegada}</td><td>${rechazado ? '—' : p.espera}</td>` +
+        `<td>${rechazado ? '—' : p.primer_despacho - p.llegada}</td>` +
+        `<td class="estado-celda" style="color:${color(p.estado)}">${nombreEstado(p.estado)}</td>` +
+        `<td style="white-space:normal;min-width:240px">${esc(p.motivo_fin || p.motivo)}</td></tr>`;
+    }).join('') : '<tr><td colspan="11" class="vacio">Todavía no finaliza ningún proceso.</td></tr>') + '</tbody>';
 }
 
 // ---------------------------------------------------------------- línea de tiempo
@@ -145,7 +202,7 @@ function construirLinea() {
   html += '<tr><th class="pid">INT</th>' + ints.map((l, k) =>
     `<td class="int" data-t="${k}" title="${l.length} interrupciones: ${l.join(' ')}">${[...new Set(l)].join('')}</td>`).join('') + '</tr>';
   $('linea').innerHTML = html + '</tbody></table>';
-  $('leyenda').innerHTML = traza.estados.map(e => `<span style="background:${color(e)}"></span>${e}`).join('') +
+  $('leyenda').innerHTML = traza.estados.map(e => `<span style="background:${color(e)}"></span>${nombreEstado(e)}`).join('') +
     ' · Interrupciones: ' + Object.entries(TIPOS_INT).map(([t, l]) => `${l}=${t}`).join(', ');
   lineaConstruida = true;
 }
@@ -163,7 +220,7 @@ function pintarPCB(paso) {
     '<th>CPU usado</th><th>Quantum</th><th>Espera</th><th>Interrup.</th><th>Cambios ctx</th><th>E/S</th><th>Clase</th>' +
     '<th>Padre</th>' + (contigua ? '<th>Base</th><th>Límite</th>' : '') + '<th>Último motivo</th></tr></thead><tbody>' +
     filas.map(p => `<tr data-pid="${p.pid}"${p.pid === procTabla ? ' class="actual"' : ''}><td><b>${p.pid}</b></td>` +
-      `<td class="estado-celda" style="color:${color(p.estado)}">${p.estado}${p.senal_pendiente ? ' ⚑' : ''}</td><td>${p.pc}</td>` +
+      `<td class="estado-celda" style="color:${color(p.estado)}">${nombreEstado(p.estado)}${p.senal_pendiente ? ' <span class="nota">(señal pendiente)</span>' : ''}</td><td>${p.pc}</td>` +
       `<td>${p.prioridad}</td><td>${p.burst}</td><td>${p.rafaga_restante}</td><td>${p.cpu_usado}</td>` +
       `<td>${p.quantum_restante ?? '—'}</td><td>${p.espera}</td><td>${p.interrupciones}</td><td>${p.cambios_contexto}</td>` +
       `<td>${p.operaciones_es}</td><td>${p.clase}</td><td>${p.padre}</td>` +
@@ -180,7 +237,7 @@ function pintarMemoria(paso) {
     '<th>Registro final</th><th>Proceso</th><th>Página</th><th>Estado</th><th>Estado del proceso</th></tr></thead><tbody>' +
     v.mapa.map(f => `<tr><td>${f.n}</td><td>${f.inicio}</td><td>${f.fin}</td><td><b>${f.proceso || '—'}</b></td>` +
       `<td>${f.pagina ?? '—'}</td><td>${f.estado}</td>` +
-      `<td style="color:${color(f.estado_proceso)}">${f.estado_proceso}</td></tr>`).join('') + '</tbody>';
+      `<td style="color:${color(f.estado_proceso)}">${nombreEstado(f.estado_proceso)}</td></tr>`).join('') + '</tbody>';
   $('mmu').textContent = v.mmu || 'Sin accesos todavía.';
   const tabla = v.tablas[procTabla] || [];
   $('tabla-paginas').innerHTML = traza.memoria === 'contigua'
@@ -217,6 +274,7 @@ function pintar() {
   pintarFlujo(paso);
   pintarLinea(paso);
   pintarPCB(paso);
+  pintarHistorial(paso);
   pintarMemoria(paso);
   document.querySelectorAll('#filas tr.actual').forEach(f => f.classList.remove('actual'));
   const fila = $('filas').children[i];
@@ -228,14 +286,16 @@ function pintar() {
 }
 
 // ---------------------------------------------------------------- algoritmos en uso
-const NOMBRES_PLAN = { FCFS: 'FCFS', SJF: 'SJF', RR: 'Round Robin', PRIORIDAD: 'Prioridades' };
-const TITULOS_PLAN = { FCFS: 'First Come, First Served', SJF: 'Shortest Job First', RR: 'Round Robin', PRIORIDAD: 'Por prioridades' };
+const NOMBRES_PLAN = { FCFS: 'FCFS', LIFO: 'LIFO', SJF: 'SJF', RR: 'Round Robin', PRIORIDAD: 'Prioridades' };
+const TITULOS_PLAN = { FCFS: 'First Come, First Served', LIFO: 'Last In, First Out', SJF: 'Shortest Job First', RR: 'Round Robin', PRIORIDAD: 'Por prioridades' };
 const NOMBRES_REEMPLAZO = { FIFO: 'FIFO', LRU: 'LRU', OPTIMO: 'Óptimo', CLOCK: 'Reloj (segunda oportunidad)' };
 
 function textoProcesos(c, nombre) {
   let t = `<b>${esc(nombre)}</b>`;
   if (c.planificador === 'RR') t += ` · quantum ${c.quantum}`;
   if (c.aging) t += ` · aging ${c.aging}`;
+  if (c.cpus > 1) t += ` · ${c.cpus} CPU`;
+  if (c.mediano_plazo === 'on') t += ' · mediano plazo';
   return t + ` · timer cada ${c.periodo_timer} tick${c.periodo_timer > 1 ? 's' : ''}`;
 }
 function textoMemoria(c) {
@@ -246,15 +306,19 @@ function textoMemoria(c) {
 
 function cargar(datos) {
   if (!datos || !datos.estados) { alert('Traza de una versión anterior: vuelva a generarla con --visor.'); return false; }
+  if (!datos.procesos.every(p => /^[\w-]+$/.test(p))) { alert('La traza tiene PID no válidos.'); return false; }
   if (temporizador) alternar();
-  traza = datos; i = 0;
+  const visibles = estadosVisibles(datos);
+  traza = { ...datos, estados: visibles, transiciones: datos.transiciones.filter(t => visibles.includes(t.de) && visibles.includes(t.a)) };
+  i = 0;
   procTabla = traza.procesos[0];
   const r = traza.resumen, c = traza.config;
   $('algoritmos').innerHTML =
     `<span class="insignia">Gestión de procesos: ${textoProcesos(c, traza.planificador)}</span>` +
     `<span class="insignia">Gestión de memoria: ${textoMemoria(c)}</span>`;
   $('escenario').textContent = `${traza.escenario} · ${traza.procesos.length} procesos · ${r.ticks} ticks · ` +
-    `${r.interrupciones} interrupciones · ${r.cambios_contexto} cambios de contexto`;
+    `${r.interrupciones} interrupciones · ${r.cambios_contexto} cambios de contexto` +
+    (r.completo === false ? ' · ATENCIÓN: se llegó al máximo de ticks sin que terminaran todos los procesos' : '');
   $('barra').max = traza.pasos.length;
   $('proc-tabla').innerHTML = traza.procesos.map(p => `<option>${p}</option>`).join('');
   $('filas').innerHTML = traza.pasos.map((p, k) =>
@@ -324,6 +388,7 @@ PESTANAS.forEach((b, k) => {
 const OPC_ESTATICAS = {
   planificadores: {
     FCFS: 'Primero en llegar, primero en ser atendido (no expropiativo)',
+    LIFO: 'Último en llegar a la cola, primero en ser atendido (no expropiativo)',
     SJF: 'Menor próxima ráfaga de CPU; con expropiativo=true es SRTF',
     RR: 'Turno fijo (quantum); al agotarse vuelve al final de la cola',
     PRIORIDAD: 'Mayor prioridad (menor número); expropiativo por defecto',
@@ -338,9 +403,9 @@ const MMU = {
   paginada: ['Paginación (MMU con tabla de páginas)', 'Dirección virtual → (página, desplazamiento) → marco; fallos de página y reemplazo'],
   contigua: ['Asignación contigua (base y límite)', 'Cada proceso ocupa un bloque continuo; huecos y fragmentación externa'],
 };
-const CAMPOS_NUM = ['quantum', 'aging', 'periodo_timer', 'grado_multiprogramacion', 'worst_time', 'recolector_ticks',
+const CAMPOS_NUM = ['quantum', 'aging', 'periodo_timer', 'grado_multiprogramacion', 'worst_time', 'recolector_ticks', 'cpus',
   'marcos', 'marcos_so', 'tamano_marco', 'tlb', 'memoria_total', 'memoria_so'];
-const CAMPOS_TXT = ['prioridad', 'worst_time_modo', 'politica_zombie', 'alcance'];
+const CAMPOS_TXT = ['prioridad', 'worst_time_modo', 'politica_zombie', 'alcance', 'mediano_plazo'];
 
 let API = false, OPC = OPC_ESTATICAS, ESCENARIOS = [], base = null;
 const eleccion = { planificador: 'RR', mmu: 'paginada', reemplazo: 'LRU', ajuste: 'primer' };

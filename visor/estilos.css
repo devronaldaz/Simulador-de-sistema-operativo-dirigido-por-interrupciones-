@@ -31,6 +31,7 @@
   /* colores de los estados del proceso (contraste ≥ 4.5:1 sobre las tarjetas) */
   --NUEVO: #60A5FA; --LISTO: #22D3EE; --EJECUTANDO: #4ADE80; --BLOQUEADO: #FB923C;
   --ZOMBIE: #C084FC; --TERMINADO: #F87171;
+  --SUSPENDIDO_LISTO: #A8B5C8; --SUSPENDIDO_BLOQUEADO: #FACC15;
   /* alias que usa visor.js */
   --fondo: var(--color-background); --panel: var(--color-card); --texto: var(--color-foreground);
   --suave: var(--color-muted-foreground); --borde: var(--color-border); --resalte: var(--color-highlight);
@@ -54,6 +55,7 @@
   --sombra: 0 1px 2px rgba(15, 23, 42, .08);
   --NUEVO: #2563EB; --LISTO: #0E7490; --EJECUTANDO: #15803D; --BLOQUEADO: #C2410C;
   --ZOMBIE: #7E22CE; --TERMINADO: #DC2626;
+  --SUSPENDIDO_LISTO: #475569; --SUSPENDIDO_BLOQUEADO: #854D0E;
   color-scheme: light;
 }
 
@@ -219,7 +221,8 @@ button svg, .boton svg { width: 18px; height: 18px; fill: none; stroke: currentC
 .arista { fill: none; stroke: var(--color-muted-foreground); stroke-width: 1.6; opacity: .45; }
 .arista.reciente { stroke: var(--color-highlight); stroke-width: 4; opacity: 1; }
 .arista.previa { stroke: var(--color-highlight); stroke-width: 2.2; stroke-dasharray: 5 4; opacity: .8; }
-.etiqueta { font: 11px var(--font-heading); fill: var(--color-muted-foreground); }
+.etiqueta { font: 11px var(--font-heading); fill: var(--color-muted-foreground);
+  paint-order: stroke; stroke: var(--color-card); stroke-width: 5px; stroke-linejoin: round; }
 .etiqueta.reciente { fill: var(--color-highlight); font-weight: 700; }
 .ficha rect { rx: 9; fill: var(--color-foreground); }
 .ficha text { fill: var(--color-background); font: 700 11.5px var(--font-heading); text-anchor: middle; }
@@ -272,3 +275,11 @@ td.estado-celda { font: 700 12.5px var(--font-heading); }
 .linea td.int { color: var(--color-foreground); font-weight: 700; cursor: pointer; }
 .leyenda { margin-top: var(--space-md); font-size: 12.5px; color: var(--color-muted-foreground); line-height: 2; }
 .leyenda span { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: middle; margin: 0 5px 0 12px; }
+
+/* proceso actual e historial */
+.proceso-actual + .proceso-actual { margin-top: var(--space-md); padding-top: var(--space-md); border-top: 1px dashed var(--color-border); }
+.barra-progreso { height: 8px; margin: 6px 0 3px; border-radius: 999px; background: var(--color-muted); overflow: hidden; }
+.barra-progreso span { display: block; height: 100%; border-radius: inherit; background: var(--color-accent); }
+.pct { color: var(--color-muted-foreground); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+#historial-resumen { margin: 0 0 var(--space-md); }
+#historial-resumen b { color: var(--color-foreground); font-family: var(--font-heading); }
