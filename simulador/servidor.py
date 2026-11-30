@@ -44,6 +44,8 @@ AJUSTES = {
 def opciones() -> dict[str, Any]:
     return {
         "planificadores": {k: v["descripcion"] for k, v in ALGORITMOS.items()},
+        # Con esto el visor decide qué casillas mostrar, también para un algoritmo nuevo.
+        "algoritmos": {k: {c: v[c] for c in ("criterio", "quantum", "expropiativo")} for k, v in ALGORITMOS.items()},
         "reemplazo": dict(CRITERIOS),
         "ajuste": AJUSTES,
         "valores": {k: sorted(v) for k, v in OPCIONES.items()},

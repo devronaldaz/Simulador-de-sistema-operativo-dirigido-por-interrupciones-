@@ -227,7 +227,7 @@ def desde_dict(datos: dict[str, Any], **sobrescribir: Any) -> Escenario:
                 if cfg.worst_time and cfg.worst_time_modo == "defecto":
                     burst = cfg.worst_time
                 else:
-                    raise ErrorEscenario(f"{pid}: indique 'guion' o 'burst'")
+                    raise ErrorEscenario(f"{pid}: falta el burst-time (o un 'guion' en el JSON)")
             _entero(burst, f"{pid}: el burst", 1, MAX_INSTRUCCIONES)
             paginas = max(1, math.ceil(tamano / cfg.tamano_marco)) if tamano else 1
             es = p.get("es", [])

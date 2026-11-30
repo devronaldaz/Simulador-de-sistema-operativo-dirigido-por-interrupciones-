@@ -38,6 +38,15 @@ class TestServidor(unittest.TestCase):
         self.assertEqual(set(datos["reemplazo"]), {"FIFO", "LRU", "OPTIMO", "CLOCK"})
         self.assertIn("mejor", datos["ajuste"])
 
+    def test_opciones_describen_cada_algoritmo(self):
+        """El visor usa estos datos para mostrar solo las casillas que influyen."""
+        with urllib.request.urlopen(f"{self.url}/api/opciones") as r:
+            datos = json.load(r)
+        self.assertEqual(set(datos["algoritmos"]), set(datos["planificadores"]))
+        self.assertEqual([k for k, v in datos["algoritmos"].items() if v["quantum"]], ["RR"])
+        self.assertEqual([k for k, v in datos["algoritmos"].items() if v["expropiativo"]], ["PRIORIDAD"])
+        self.assertEqual(datos["algoritmos"]["SJF"]["criterio"], "rafaga")
+
     def test_escenarios_de_ejemplo(self):
         with urllib.request.urlopen(f"{self.url}/api/escenarios") as r:
             lista = json.load(r)

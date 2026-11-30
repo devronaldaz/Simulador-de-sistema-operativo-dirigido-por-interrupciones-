@@ -62,7 +62,7 @@ En Windows use `py` en lugar de `python`. Solo requiere Python 3.10 o superior, 
 python -m unittest discover -s pruebas -t pruebas
 ```
 
-Hay 87 pruebas, incluidos 250 escenarios aleatorios y la validación de entradas inválidas. Además de la **traza dorada** del ejemplo E1, incluyen los resultados conocidos de las diapositivas:
+Hay 88 pruebas, incluidos 250 escenarios aleatorios y la validación de entradas inválidas. Además de la **traza dorada** del ejemplo E1, incluyen los resultados conocidos de las diapositivas:
 
 | Caso | Resultado |
 |---|---|

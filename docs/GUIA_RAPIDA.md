@@ -42,8 +42,8 @@ La terminal muestra `Visor en http://localhost:8766  (Ctrl+C para detener)` y se
 
 **Pantalla 1 · Configuración**
 
-1. **Procesos a simular:** elija un escenario de ejemplo. Sus procesos aparecen en la tabla y se pueden editar; *+ Añadir proceso* agrega filas y la ✕ quita una.
-2. **Gestión de procesos:** elija FCFS, LIFO, SJF, Round Robin o Prioridades, y ajuste quantum, expropiación, prioridad y aging. En *Opciones avanzadas* están el planificador de mediano plazo, el número de CPU, el grado de multiprogramación, el worst time y el zombie.
+1. **Procesos a simular:** elija un escenario de ejemplo. Sus procesos aparecen en la tabla; *+ Añadir proceso* agrega filas, la ✕ quita una y *Restablecer* vuelve a cargar el escenario. Un proceso **Predefinido** repite la secuencia exacta del ejemplo; para cambiar su burst o su E/S, pulse *Editar* (deja de usar esa secuencia).
+2. **Gestión de procesos:** elija FCFS, LIFO, SJF, Round Robin o Prioridades, y ajuste las casillas que aparecen: solo se muestran las que influyen en el algoritmo elegido. En *Opciones avanzadas* están el periodo del timer, el planificador de mediano plazo, el número de CPU, el grado de multiprogramación, el worst time y el zombie.
 3. **Gestión de memoria:** paginación (reemplazo FIFO, LRU, Óptimo o Clock) o contigua (primer, mejor, peor o siguiente ajuste).
 4. Pulse **Iniciar simulación** en la barra de abajo, que resume lo elegido.
 
@@ -96,7 +96,8 @@ Sin servidor, el visor muestra la simulación de ese escenario, pero la pantalla
 | El navegador muestra **404 / File not found** | Se usó `py -m http.server` desde otra carpeta, o hay un servidor viejo en ese puerto | Cerrar ese servidor y usar `py -m simulador.servidor` desde la carpeta del proyecto |
 | El visor dice **Modo sin servidor** | Se abrió `index.html` directamente o con `http.server` | Usar `py -m simulador.servidor` para elegir algoritmos y simular |
 | El visor dice **No hay traza cargada** | Se abrió sin servidor y sin haber generado una traza | Usar el servidor, o generar una con `--visor` (sección 4) |
-| `No se pudo simular: el guion de P1 debe terminar en exit o div0` | Un guion de la tabla no termina en `exit` o `div0` | Agregar `exit:0` al final del guion, o vaciarlo para que se genere con el burst-time |
+| `No se pudo simular: P1: la E/S tras el tick 5 no cabe en un burst de 5…` | La E/S tiene que ser menor que el burst-time | Usar un valor menor que el burst, o dejar la E/S vacía |
+| `No se pudo simular: P1: falta el burst-time…` | Falta el burst-time en esa fila | Escribir el burst-time |
 | `No se pudo simular: PID repetido: P1` | Dos filas tienen el mismo PID | Cambiar uno de los PID |
 | `No se pudo simular: el escenario no tiene procesos` | Se quitaron todas las filas | Añadir al menos un proceso |
 | `No se pudo simular: PID inválido …` | El PID empieza con un número, tiene espacios o es `SO`, `SISTEMA` o `INIT` | Usar algo como `P1` o `Editor` |

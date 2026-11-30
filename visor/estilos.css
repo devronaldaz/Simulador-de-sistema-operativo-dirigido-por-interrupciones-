@@ -147,18 +147,31 @@ button svg, .boton svg { width: 18px; height: 18px; fill: none; stroke: currentC
 .fila-campos { display: flex; flex-wrap: wrap; gap: var(--space-lg) var(--space-xl); align-items: end; margin: var(--space-md) 0; }
 .fila-campos label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--color-muted-foreground); font-weight: 500;
   min-width: 0; max-width: 100%; }
+.fila-campos.con-ayuda { align-items: start; }
+.fila-campos.con-ayuda label { width: 250px; }
+.fila-campos.con-ayuda label > input, .fila-campos.con-ayuda label > select { width: 100%; }
+.fila-campos small { font-size: 12.5px; font-weight: 400; line-height: 1.4; }
+.solo-lector { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .fila-campos select { max-width: 100%; text-overflow: ellipsis; }
 .fila-campos input[type=number] { width: 150px; font-family: var(--font-heading); }
 .bloque h3 { margin-top: var(--space-md); }
 .avanzado { margin-top: var(--space-md); border-top: 1px dashed var(--color-border); padding-top: var(--space-md); }
 .avanzado summary { cursor: pointer; color: var(--color-muted-foreground); font-size: 13.5px; font-weight: 500; min-height: 32px;
   display: flex; align-items: center; }
+.avanzado summary::before { content: ""; width: 7px; height: 7px; margin: 0 10px 0 3px; border: solid currentColor;
+  border-width: 0 2px 2px 0; transform: rotate(-45deg); transition: transform var(--dur); }
+.avanzado[open] summary::before { transform: rotate(45deg); }
 .avanzado summary:hover { color: var(--color-foreground); }
-.tabla-procesos { overflow-x: auto; margin: var(--space-md) 0; border: 1px solid var(--color-border); border-radius: var(--radius-sm); }
-.tabla-procesos table { min-width: 860px; }
+.tabla-procesos { position: relative; overflow-x: auto; margin: var(--space-md) 0; border: 1px solid var(--color-border); border-radius: var(--radius-sm); }
+.tabla-procesos table { min-width: 800px; }
 .tabla-procesos th { background: var(--color-muted); }
 .tabla-procesos input { width: 100%; min-width: 64px; min-height: 34px; padding: 5px 8px; font-family: var(--font-heading); font-size: 13px; }
-.tabla-procesos td:nth-child(7) input { min-width: 260px; }
+.tabla-procesos input:disabled { border-style: dashed; }
+.acciones-fila { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-md); }
+.predefinido { font-size: 12px; color: var(--color-muted-foreground); }
+.editar { cursor: pointer; min-height: 34px; padding: 4px 12px; border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm); background: transparent; font-size: 13px; transition: background-color var(--dur); }
+.editar:hover { background: var(--color-muted); }
 .tabla-procesos td { padding: 4px; border-bottom-color: var(--color-border); }
 .quitar { display: grid; place-items: center; width: 36px; height: 36px; cursor: pointer; border: 1px solid transparent;
   border-radius: var(--radius-sm); background: none; color: var(--color-muted-foreground); transition: color var(--dur), border-color var(--dur); }

@@ -24,7 +24,7 @@ ALGORITMOS: dict[str, dict] = {
     "LIFO": {"criterio": "pila", "quantum": False, "expropiativo": False,
              "descripcion": "Último en llegar a la cola, primero en ser atendido (no expropiativo)"},
     "SJF": {"criterio": "rafaga", "quantum": False, "expropiativo": False,
-            "descripcion": "Menor próxima ráfaga de CPU; con expropiativo=true es SRTF"},
+            "descripcion": "Menor próxima ráfaga de CPU; si es expropiativo se llama SRTF"},
     "RR": {"criterio": "llegada", "quantum": True, "expropiativo": False,
            "descripcion": "Turno fijo (quantum); al agotarse vuelve al final de la cola"},
     "PRIORIDAD": {"criterio": "prioridad", "quantum": False, "expropiativo": True,

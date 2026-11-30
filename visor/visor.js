@@ -389,9 +389,16 @@ const OPC_ESTATICAS = {
   planificadores: {
     FCFS: 'Primero en llegar, primero en ser atendido (no expropiativo)',
     LIFO: 'Último en llegar a la cola, primero en ser atendido (no expropiativo)',
-    SJF: 'Menor próxima ráfaga de CPU; con expropiativo=true es SRTF',
+    SJF: 'Menor próxima ráfaga de CPU; si es expropiativo se llama SRTF',
     RR: 'Turno fijo (quantum); al agotarse vuelve al final de la cola',
     PRIORIDAD: 'Mayor prioridad (menor número); expropiativo por defecto',
+  },
+  algoritmos: {
+    FCFS: { criterio: 'llegada', quantum: false, expropiativo: false },
+    LIFO: { criterio: 'pila', quantum: false, expropiativo: false },
+    SJF: { criterio: 'rafaga', quantum: false, expropiativo: false },
+    RR: { criterio: 'llegada', quantum: true, expropiativo: false },
+    PRIORIDAD: { criterio: 'prioridad', quantum: false, expropiativo: true },
   },
   reemplazo: { LRU: 'la menos recientemente usada', FIFO: 'la que lleva más tiempo en memoria',
     OPTIMO: 'la que tardará más en volver a usarse', CLOCK: 'la primera con bit R=0 que encuentra la manecilla' },
@@ -408,7 +415,10 @@ const CAMPOS_NUM = ['quantum', 'aging', 'periodo_timer', 'grado_multiprogramacio
 const CAMPOS_TXT = ['prioridad', 'worst_time_modo', 'politica_zombie', 'alcance', 'mediano_plazo'];
 
 let API = false, OPC = OPC_ESTATICAS, ESCENARIOS = [], base = null;
+const AVANZADOS = ['periodo_timer', 'grado_multiprogramacion', 'mediano_plazo', 'cpus', 'worst_time', 'politica_zombie'];
 const eleccion = { planificador: 'RR', mmu: 'paginada', reemplazo: 'LRU', ajuste: 'primer' };
+let expropiativoElegido = null;    // null = el valor propio del algoritmo
+let prioridadForzada = false;      // la tarjeta Prioridades pasó de "sin prioridad" a "fija"
 
 function tarjetas(id, clave, opciones, titulo) {
   $(id).innerHTML = Object.entries(opciones).map(([valor, desc]) =>
@@ -423,8 +433,48 @@ function construirTarjetas() {
     v => NOMBRES_REEMPLAZO[v] || v);
   tarjetas('tarjetas-ajuste', 'ajuste', OPC.ajuste, v => `${v[0].toUpperCase()}${v.slice(1)} ajuste`);
   document.querySelectorAll('.tarjeta').forEach(b => {
-    b.onclick = () => { eleccion[b.dataset.clave] = b.dataset.valor; refrescarEleccion(); };
+    b.onclick = () => {
+      if (b.dataset.clave === 'planificador' && b.dataset.valor !== eleccion.planificador) expropiativoElegido = null;
+      eleccion[b.dataset.clave] = b.dataset.valor;
+      refrescarEleccion();
+    };
   });
+}
+
+const oculto = id => !!$(id).closest('label[hidden], [data-mmu][hidden]');   // sin contar la pantalla completa
+function mostrarCampo(id, visible) { $(id).closest('label').hidden = !visible; }
+
+// Muestra solo las casillas que influyen en lo elegido. Lo que no se ve, no se envía (ver leerConfig).
+function ajustarCasillas() {
+  const alg = (OPC.algoritmos || {})[eleccion.planificador] || {};
+  const porPrioridad = alg.criterio === 'prioridad';
+  const prioridad = $('prioridad'), sinPrioridad = prioridad.querySelector('[value="off"]');
+  // En la tarjeta Prioridades, "sin prioridad" equivale a "fija": no se ofrece.
+  if (porPrioridad && prioridad.value === 'off') { prioridad.value = 'fija'; prioridadForzada = true; }
+  else if (!porPrioridad && prioridadForzada) { prioridad.value = 'off'; prioridadForzada = false; }
+  sinPrioridad.hidden = sinPrioridad.disabled = porPrioridad;
+  const usaPrioridad = porPrioridad || prioridad.value !== 'off';
+  $('expropiativo').value = (expropiativoElegido ?? alg.expropiativo) ? 'si' : 'no';
+  mostrarCampo('quantum', !!alg.quantum);
+  mostrarCampo('expropiativo', usaPrioridad || alg.criterio === 'rafaga');
+  mostrarCampo('aging', usaPrioridad);
+  mostrarCampo('worst_time_modo', +$('worst_time').value > 0);
+  mostrarCampo('recolector_ticks', $('politica_zombie').value === 'recolector');
+}
+
+function resumenProcesos() {
+  const v = id => $(id).value, partes = [];
+  if (!oculto('quantum') && v('quantum')) partes.push(`quantum ${v('quantum')}`);
+  if (v('prioridad') !== 'off') partes.push(`prioridad ${v('prioridad') === 'fija' ? 'fija' : 'dinámica'}`);
+  if (!oculto('expropiativo')) partes.push(v('expropiativo') === 'si' ? 'expropiativo' : 'no expropiativo');
+  if (!oculto('aging') && +v('aging') > 0) partes.push(`aging ${v('aging')}`);
+  if (+v('periodo_timer') > 1) partes.push(`timer cada ${v('periodo_timer')} ticks`);
+  if (+v('grado_multiprogramacion') > 0) partes.push(`multiprogramación ${v('grado_multiprogramacion')}`);
+  if (v('mediano_plazo') === 'on') partes.push('mediano plazo');
+  if (+v('cpus') > 1) partes.push(`${v('cpus')} CPU`);
+  if (+v('worst_time') > 0) partes.push(`worst time ${v('worst_time')}`);
+  if (v('politica_zombie') === 'recolector') partes.push('zombie');
+  return partes.length ? ` (${partes.map(esc).join(', ')})` : '';
 }
 
 function refrescarEleccion() {
@@ -433,42 +483,90 @@ function refrescarEleccion() {
     b.classList.toggle('elegida', elegida);
     b.setAttribute('aria-pressed', String(elegida));
   });
-  document.querySelectorAll('[data-solo]').forEach(el => { el.hidden = el.dataset.solo !== eleccion.planificador; });
   document.querySelectorAll('[data-mmu]').forEach(el => { el.hidden = el.dataset.mmu !== eleccion.mmu; });
   const memoria = eleccion.mmu === 'contigua'
     ? `asignación <b>contigua</b> con <b>${eleccion.ajuste} ajuste</b>`
     : `<b>paginación</b> con reemplazo <b>${NOMBRES_REEMPLAZO[eleccion.reemplazo] || eleccion.reemplazo}</b>`;
-  const q = eleccion.planificador === 'RR' && $('quantum').value ? ` (quantum ${$('quantum').value})` : '';
-  $('resumen-eleccion').innerHTML = `Procesos: <b>${NOMBRES_PLAN[eleccion.planificador] || eleccion.planificador}</b>${q} · Memoria: ${memoria}`;
+  ajustarCasillas();
+  $('resumen-eleccion').innerHTML = `Procesos: <b>${NOMBRES_PLAN[eleccion.planificador] || eleccion.planificador}</b>${resumenProcesos()} · Memoria: ${memoria}`;
 }
 
 function llenarConfig(cfg) {
   const c = { ...OPC.por_defecto, ...cfg };
   for (const k of ['planificador', 'mmu', 'reemplazo', 'ajuste']) if (c[k]) eleccion[k] = c[k];
   for (const k of [...CAMPOS_NUM, ...CAMPOS_TXT]) $(k).value = c[k] ?? '';
-  $('expropiativo').value = c.expropiativo === true ? 'si' : c.expropiativo === false ? 'no' : '';
+  expropiativoElegido = c.expropiativo ?? null;
+  prioridadForzada = false;
+  // Si el escenario usa alguna opción avanzada, se despliegan para que se vea.
+  $('avanzado').open = AVANZADOS.some(k => k in cfg && k in OPC.por_defecto && cfg[k] !== OPC.por_defecto[k]);
   refrescarEleccion();
+}
+
+// Un proceso predefinido (con guion en el JSON) conserva su secuencia exacta, aunque no se muestre.
+// Su burst y su E/S equivalentes se calculan solo para mostrarlos.
+function equivalente(guion) {
+  let burst = 0;
+  const es = new Set();
+  for (const ins of guion) {
+    if (ins.startsWith('read:')) es.add(burst);
+    else burst++;
+  }
+  return { burst, es: [...es].filter(t => t >= 1 && t < burst) };
+}
+
+// Bytes que abarcan las páginas del guion, para que al editarlo el proceso siga usando las mismas.
+function tamanoDelGuion(guion) {
+  const marco = +$('tamano_marco').value || 4096;
+  const paginas = guion.map(ins => {
+    const lugar = ins.split(':')[1];
+    return lugar.startsWith('@') ? Math.floor(+lugar.slice(1) / marco) : +lugar;
+  });
+  return (Math.max(...paginas) + 1) * marco;
+}
+
+function avisarPredefinidos() {
+  $('nota-predefinidos').hidden = ![...$('procesos').children].some(tr => tr.guion);
 }
 
 function filaProceso(p = {}) {
   const tr = document.createElement('tr');
-  const celda = (campo, valor, tipo = 'text', extra = '') =>
-    `<td><input data-campo="${campo}" type="${tipo}" value="${esc(valor ?? '')}" ${extra}></td>`;
-  tr.innerHTML = celda('pid', p.pid) + celda('llegada', p.llegada ?? 0, 'number', 'min="0"') +
-    celda('prioridad', p.prioridad ?? '', 'number', 'min="0"') + celda('burst', p.burst, 'number', 'min="1"') +
-    celda('tamano', p.tamano, 'number', 'min="1"') + celda('es', (p.es || []).join(', '), 'text', 'placeholder="ej. 2, 5"') +
-    celda('guion', (p.guion || []).join(', '), 'text', 'placeholder="se genera con el burst-time"') +
-    `<td><button type="button" class="quitar" aria-label="Quitar proceso ${esc(p.pid || '')}" title="Quitar proceso">` +
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></td>';
-  tr.querySelector('.quitar').onclick = () => tr.remove();
+  tr.guion = p.guion || null;
+  const { burst, es } = tr.guion ? equivalente(tr.guion) : { burst: p.burst, es: p.es || [] };
+  const fijo = tr.guion ? 'disabled title="Proceso predefinido: pulse Editar para cambiarlo"' : '';
+  const celda = (campo, nombre, valor, tipo = 'text', extra = '') =>
+    `<td><input data-campo="${campo}" type="${tipo}" aria-label="${nombre}" value="${esc(valor ?? '')}" ${extra}></td>`;
+  tr.innerHTML = celda('pid', 'PID', p.pid) + celda('llegada', 'Llegada', p.llegada ?? 0, 'number', 'min="0"') +
+    celda('prioridad', 'Prioridad', p.prioridad ?? '', 'number', 'min="0" placeholder="1"') +
+    celda('burst', 'Burst-time', burst, 'number', `min="1" ${fijo}`) +
+    celda('tamano', 'Tamaño en bytes', p.tamano, 'number', 'min="1"') +
+    celda('es', 'E/S', es.join(', '), 'text', `placeholder="${tr.guion ? '—' : 'ej. 2, 5'}" ${fijo}`) +
+    `<td><div class="acciones-fila">${tr.guion ? '<span class="predefinido">Predefinido</span>' +
+      `<button type="button" class="editar" aria-label="Editar el burst y la E/S de ${esc(p.pid || '')}">Editar</button>` : ''}` +
+    `<button type="button" class="quitar" aria-label="Quitar proceso ${esc(p.pid || '')}" title="Quitar proceso">` +
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></td>';
+  tr.querySelector('.quitar').onclick = () => { tr.remove(); avisarPredefinidos(); };
+  if (tr.guion) tr.querySelector('.editar').onclick = () => personalizar(tr);
   return tr;
+}
+
+function personalizar(tr) {
+  const campo = c => tr.querySelector(`[data-campo="${c}"]`);
+  if (campo('tamano').value === '') campo('tamano').value = tamanoDelGuion(tr.guion);
+  tr.guion = null;
+  for (const c of ['burst', 'es']) { campo(c).disabled = false; campo(c).removeAttribute('title'); }
+  campo('es').placeholder = 'ej. 2, 5';
+  tr.querySelector('.predefinido').remove();
+  tr.querySelector('.editar').remove();
+  campo('burst').focus();
+  avisarPredefinidos();
 }
 
 function elegirEscenario(k) {
   base = ESCENARIOS[k];
   if (!base) return;
   const d = base.datos;
-  $('procesos').replaceChildren(...(d.procesos || []).map(filaProceso));
+  $('procesos').replaceChildren(...(d.procesos || []).map(p => filaProceso(p)));
+  avisarPredefinidos();
   const ev = d.eventos_externos || [];
   $('eventos-externos').textContent = ev.length
     ? `Eventos externos del escenario: ${ev.map(e => `${e.tipo}${e.pid ? ' ' + e.pid : ''} en t=${e.tick}`).join(', ')}` : '';
@@ -481,8 +579,7 @@ function leerProcesos() {
     const p = { pid: v('pid'), llegada: +v('llegada') || 0 };
     if (v('prioridad') !== '') p.prioridad = +v('prioridad');
     if (v('tamano') !== '') p.tamano = +v('tamano');
-    const guion = v('guion').split(',').map(s => s.trim()).filter(Boolean);
-    if (guion.length) p.guion = guion;
+    if (tr.guion) p.guion = tr.guion;
     else {
       if (v('burst') !== '') p.burst = +v('burst');
       const es = v('es').split(',').map(s => s.trim()).filter(Boolean).map(Number);
@@ -492,12 +589,18 @@ function leerProcesos() {
   });
 }
 
+// Una casilla oculta no influye en lo elegido: no se envía y queda el valor del escenario.
 function leerConfig() {
   const cfg = { ...(base ? base.datos.config : {}), ...eleccion };
-  for (const k of CAMPOS_NUM) { const v = $(k).value.trim(); if (v !== '') cfg[k] = +v; else delete cfg[k]; }
-  for (const k of CAMPOS_TXT) cfg[k] = $(k).value;
-  const ex = $('expropiativo').value;
-  if (ex) cfg.expropiativo = ex === 'si'; else delete cfg.expropiativo;
+  for (const k of CAMPOS_NUM) {
+    if (oculto(k)) continue;
+    const v = $(k).value.trim();
+    if (v !== '') cfg[k] = +v; else delete cfg[k];
+  }
+  for (const k of CAMPOS_TXT) if (!oculto(k)) cfg[k] = $(k).value;
+  if (oculto('aging')) delete cfg.aging;
+  if (oculto('expropiativo') || expropiativoElegido === null) delete cfg.expropiativo;
+  else cfg.expropiativo = expropiativoElegido;
   return cfg;
 }
 
@@ -568,11 +671,19 @@ if (document.documentElement.dataset.theme === 'light') $('tema').setAttribute('
 dibujarMapa();
 $('iniciar').onclick = simular;
 $('anadir-proceso').onclick = () => {
-  const n = $('procesos').children.length + 1;
+  const usados = new Set(leerProcesos().map(p => p.pid));
+  let n = 1;
+  while (usados.has(`P${n}`)) n++;
   $('procesos').append(filaProceso({ pid: `P${n}`, llegada: 0, burst: 4, tamano: 4096 }));
 };
 $('escenario-base').onchange = e => elegirEscenario(+e.target.value);
-$('quantum').oninput = refrescarEleccion;
+$('restablecer').onclick = () => elegirEscenario(+$('escenario-base').value);
+document.querySelectorAll('#pantalla-inicio .fila-campos').forEach(f => f.addEventListener('input', e => {
+  if (e.target.id === 'escenario-base') return;        // lo atiende su propio onchange
+  if (e.target.id === 'prioridad') prioridadForzada = false;
+  if (e.target.id === 'expropiativo') expropiativoElegido = e.target.value === 'si';
+  refrescarEleccion();
+}));
 $('ver-traza').onclick = () => mostrar('sim');
 $('volver').onclick = () => mostrar('inicio');
 $('inicio').onclick = () => ir(0);

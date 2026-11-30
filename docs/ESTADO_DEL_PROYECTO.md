@@ -19,7 +19,7 @@ Cómo usarlo: [GUIA_RAPIDA.md](GUIA_RAPIDA.md) y [MANUAL_DE_USO.md](MANUAL_DE_US
 | **Memoria** | MMU paginada con TLB (una por CPU), bits R y M, reemplazo FIFO, LRU, Óptimo y Clock, global o local, escritura a swap solo si M=1, conjunto de trabajo y EAT. MMU contigua con base y límite y ajuste primero, mejor, peor o siguiente |
 | **Varias CPU** | 1 a 8 procesadores con cola de listos global, timer local por CPU, expropiación del peor que ejecuta y conteo de migraciones |
 | **Visor** | Pantalla de configuración y simulación en pestañas: mapa de estados (muestra solo los estados que la configuración usa), flujo con el porcentaje procesado de cada CPU, línea de tiempo, PCB, historial de procesos, memoria, MMU y TLB, interrupciones y métricas, bitácora. Tema oscuro y claro |
-| **Calidad** | 87 pruebas automáticas (CI en Python 3.10 y 3.12), traza dorada de E1, ejemplos de las diapositivas, 250 escenarios aleatorios en cada corrida y búsqueda larga de errores (`py pruebas/test_robustez.py 8000`: 0 problemas) |
+| **Calidad** | 88 pruebas automáticas (CI en Python 3.10 y 3.12), traza dorada de E1, ejemplos de las diapositivas, 250 escenarios aleatorios en cada corrida y búsqueda larga de errores (`py pruebas/test_robustez.py 8000`: 0 problemas) |
 
 ## 2. Cambios de la versión 2.1
 
@@ -35,6 +35,7 @@ Cómo usarlo: [GUIA_RAPIDA.md](GUIA_RAPIDA.md) y [MANUAL_DE_USO.md](MANUAL_DE_US
 | A07 · Traza E1 | Exportada desde el programa en tablas | `docs/TRAZA_E1.md` |
 | A10 · Varias CPU | 1 a 8 CPU; estudio con 1, 2, 3 y 4 en la matriz | `c1_varias_cpu.json` |
 | Mapa | ZOMBIE y los suspendidos solo aparecen si la configuración los usa | Visor |
+| Configuración más simple | Sin columna de guion (los procesos predefinidos lo conservan por dentro); solo se ven las casillas que influyen en el algoritmo elegido; botón *Restablecer* | Visor |
 
 ### 2.2 Errores corregidos
 

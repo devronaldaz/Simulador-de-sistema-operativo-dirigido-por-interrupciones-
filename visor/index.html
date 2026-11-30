@@ -48,38 +48,44 @@
       <div class="bloque-titulo"><span class="numero">1</span><h2>Procesos a simular</h2></div>
       <div class="fila-campos">
         <label>Escenario de ejemplo <select id="escenario-base"></select></label>
+        <button type="button" id="restablecer" class="boton secundario" title="Vuelve a cargar el escenario y descarta los cambios">Restablecer</button>
         <span class="nota" id="eventos-externos"></span>
       </div>
       <div class="tabla-procesos">
         <table>
           <thead><tr><th>PID</th><th>Llegada</th><th>Prioridad</th><th>Burst-time</th><th>Tamaño (B)</th>
-            <th>E/S tras tick</th><th>Guion (opcional)</th><th></th></tr></thead>
+            <th>E/S (opcional)</th><th><span class="solo-lector">Acciones</span></th></tr></thead>
           <tbody id="procesos"></tbody>
         </table>
       </div>
       <button id="anadir-proceso" class="boton secundario">+ Añadir proceso</button>
-      <p class="nota">Con <b>guion</b> el proceso sigue esas instrucciones (<code>cpu:0, read:0, exit:0</code>…);
-        si lo deja vacío se genera con el burst-time, el tamaño y los ticks de E/S.</p>
+      <p class="nota"><b>E/S:</b> después de cuántos ticks de su burst el proceso lee del disco y se bloquea. Debe ser
+        menor que el burst; si son varias, sepárelas con comas. Déjelo vacío si no hace E/S.</p>
+      <p class="nota" id="nota-predefinidos" hidden><b>Predefinido:</b> el proceso repite una secuencia fija del ejemplo;
+        su burst y su E/S son aproximados. <b>Editar</b> permite cambiarlos, pero el proceso ya no repetirá esa secuencia
+        (por ejemplo, una división entre cero). Para recuperarla, pulse <b>Restablecer</b>.</p>
     </section>
 
     <section class="bloque">
       <div class="bloque-titulo"><span class="numero">2</span><h2>Gestión de procesos: elija el tipo de planificación</h2></div>
       <div class="tarjetas" id="tarjetas-planificador"></div>
-      <div class="fila-campos">
-        <label data-solo="RR">Quantum (ticks) <input type="number" id="quantum" min="1"></label>
-        <label>Expropiativo
-          <select id="expropiativo"><option value="">propio del algoritmo</option><option value="si">sí</option><option value="no">no</option></select>
-        </label>
+      <div class="fila-campos con-ayuda">
+        <label>Quantum (ticks) <input type="number" id="quantum" min="1">
+          <small>Duración de cada turno.</small></label>
         <label>Prioridad
           <select id="prioridad"><option value="off">sin prioridad</option><option value="fija">fija</option>
             <option value="dinamica">dinámica (inversa al uso de CPU)</option></select>
-        </label>
-        <label>Aging (ticks, 0 = no) <input type="number" id="aging" min="0"></label>
-        <label>Periodo del timer <input type="number" id="periodo_timer" min="1"></label>
+          <small>Menor número = más prioridad. El valor de cada proceso va en la tabla de arriba.</small></label>
+        <label>Expropiativo
+          <select id="expropiativo"><option value="si">sí</option><option value="no">no</option></select>
+          <small>Si un proceso mejor puede quitarle la CPU al que está ejecutando.</small></label>
+        <label>Aging (ticks) <input type="number" id="aging" min="0">
+          <small>Cada cuántos ticks de espera mejora su prioridad. 0 = desactivado.</small></label>
       </div>
-      <details class="avanzado">
+      <details class="avanzado" id="avanzado">
         <summary>Opciones avanzadas de procesos</summary>
         <div class="fila-campos">
+          <label>Periodo del timer (ticks) <input type="number" id="periodo_timer" min="1"></label>
           <label>Grado de multiprogramación (0 = sin límite) <input type="number" id="grado_multiprogramacion" min="0"></label>
           <label>Planificador de mediano plazo
             <select id="mediano_plazo"><option value="off">desactivado</option>
