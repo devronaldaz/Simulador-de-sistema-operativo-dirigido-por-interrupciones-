@@ -39,7 +39,7 @@ def construir_parser() -> argparse.ArgumentParser:
     for nombre, opciones in OPCIONES.items():
         g.add_argument(f"--{nombre.replace('_', '-')}", dest=nombre, choices=sorted(opciones))
     for nombre in ("quantum", "aging", "worst_time", "recolector_ticks", "grado_multiprogramacion", "marcos",
-                   "marcos_so", "tamano_marco", "tlb", "periodo_timer", "memoria_total", "memoria_so", "ws_delta"):
+                   "cpus", "marcos_so", "tamano_marco", "tlb", "periodo_timer", "memoria_total", "memoria_so", "ws_delta"):
         g.add_argument(f"--{nombre.replace('_', '-')}", dest=nombre, type=int)
     g.add_argument("--expropiativo", type=_bool, metavar="si|no")
     return ap

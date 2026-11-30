@@ -63,8 +63,20 @@ def isr_timer(sim: "Simulador", intr: Interrupcion) -> None:
              f"Timer: quantum de {p.pid} agotado ({usado}/{q}){espera}.")
         sim.controlador.atender_nmi()
         _tareas_periodicas(sim, p)
+        # Las tareas periódicas pueden cambiar prioridades o suspender procesos: se decide después de ellas.
+        mejor = plan.siguiente(sim.procesos.listos) if sim.procesos.listos else None
+        if mejor is None or plan.clave(p) < plan.clave(mejor):      # en realidad es C: renueva
+            res["B"] -= 1
+            res["C"] += 1
+            p.quantum_restante = q
+            motivo = ("la cola de listos quedó vacía" if mejor is None else
+                      f"{plan.describir(p)} tiene más prioridad que el mejor de la cola, {plan.describir(mejor)}")
+            sim.bitacora.registrar(TipoPaso.SCHED, "Planificador", f"CPU={p.pid} · quantum agotado",
+                f"CPU={p.pid} · quantum renovado (sin cambio)",
+                f"Como {motivo}, el planificador decide NO cambiar de proceso y renueva el quantum de {p.pid}.")
+            return
         sim.expropiaciones += 1
-        siguiente = min(sim.procesos.listos, key=plan.clave).pid
+        siguiente = mejor.pid
         listos = "[" + ", ".join(x.pid for x in sim.procesos.listos) + "]"
         sim.procesos.expropiar(p,
             f"Interrupción del timer (IRQ0); quantum agotado ({usado}/{q}); hay listos {listos} (el próximo "
@@ -81,19 +93,12 @@ def isr_timer(sim: "Simulador", intr: Interrupcion) -> None:
 
 
 def _tareas_periodicas(sim: "Simulador", p: "PCB | None") -> None:
-    """Lo que el reloj sostiene además del quantum: prioridad dinámica, aging y recolección de zombies."""
+    """Lo que el reloj sostiene además del quantum: prioridades, aging, zombies, marcos y mediano plazo."""
     plan, cfg, periodo = sim.planificador, sim.config, sim.reloj.periodo_timer
     if p is not None and plan.prioridad_modo == "dinamica":
-        p.ticks_seguidos += periodo
-        ventana = plan.quantum or 4
-        if p.ticks_seguidos >= ventana and p.prioridad < 9:
-            p.ticks_seguidos = 0
-            antes = p.prioridad
-            p.prioridad += 1
-            sim.bitacora.registrar(TipoPaso.SCHED, "Planificador (prioridad dinámica)", f"{p.pid}: prioridad {antes}",
-                f"{p.pid}: prioridad {p.prioridad}",
-                f"{p.pid} usó {ventana} ticks de CPU seguidos (comportamiento CPU-bound): su prioridad BAJA de "
-                f"{antes} a {p.prioridad}. La prioridad es inversa al uso de CPU, para no castigar a los demás.")
+        _bajar_prioridad_por_uso(sim, p, periodo)
+    if sim.cpu is not sim.cpus[0]:          # lo demás es global: solo lo hace el timer de la CPU0
+        return
     if cfg.aging and plan.usa_prioridad:
         for q in sim.procesos.listos:
             q.espera_aging += periodo
@@ -108,6 +113,21 @@ def _tareas_periodicas(sim: "Simulador", p: "PCB | None") -> None:
     for z in [x for x in sim.procesos.pcbs if x.estado == Estado.ZOMBIE]:
         if sim.tick - z.zombie_desde >= cfg.recolector_ticks:
             sim.procesos.recolectar(z)
+    sim.memoria.atender_espera_marcos()
+    sim.mediano_plazo.revisar()
+
+
+def _bajar_prioridad_por_uso(sim: "Simulador", p: "PCB", periodo: int) -> None:
+    p.ticks_seguidos += periodo
+    ventana = sim.planificador.quantum or 4
+    if p.ticks_seguidos >= ventana and p.prioridad < 9:
+        p.ticks_seguidos = 0
+        antes = p.prioridad
+        p.prioridad += 1
+        sim.bitacora.registrar(TipoPaso.SCHED, "Planificador (prioridad dinámica)", f"{p.pid}: prioridad {antes}",
+            f"{p.pid}: prioridad {p.prioridad}",
+            f"{p.pid} usó {ventana} ticks de CPU seguidos (comportamiento CPU-bound): su prioridad BAJA de "
+            f"{antes} a {p.prioridad}. La prioridad es inversa al uso de CPU, para no castigar a los demás.")
 
 
 # ---------------------------------------------------------------------------
@@ -125,8 +145,15 @@ def isr_disco(sim: "Simulador", intr: Interrupcion) -> None:
                  f"{p.pid} podrá reintentar la instrucción que falló.")
     else:
         causa = f"Fin de E/S (IRQ14): ocurrió el evento que {p.pid} esperaba; vuelve a la cola de listos, no a la CPU."
+    if p.estado == Estado.SUSPENDIDO_BLOQUEADO:
+        sim.procesos.desbloquear(p, f"Fin de E/S (IRQ14): ocurrió el evento que {p.pid} esperaba, pero sigue fuera de "
+                                    "memoria; volverá a LISTO cuando el planificador de mediano plazo lo reanude.")
+        return
     sim.procesos.desbloquear(p, causa)
-    actual, plan = sim.cpu.actual, sim.planificador
+    plan = sim.planificador
+    # Con varias CPU se compara con el peor de los que ejecutan; si hay una CPU libre, se le dará esa.
+    ocupadas = [c.actual for c in sim.cpus if c.actual is not None]
+    actual = max(ocupadas, key=plan.clave) if len(ocupadas) == len(sim.cpus) else None
     if actual is not None and not plan.mejor_que(p, actual):
         q = plan.quantum
         resto = f" y le quedan {actual.quantum_restante}/{q} del quantum" if q else ""
@@ -178,12 +205,16 @@ def isr_fallo_pagina(sim: "Simulador", intr: Interrupcion) -> None:
     p = sim.procesos.pcb(intr.pid)
     pagina = intr.datos["pagina"]
     p.reintento_desde = sim.tick
+    p.fallos_seguidos += 1
     _int(sim, intr, f"{p.pid} ejecuta {intr.datos['instruccion']} (PC={p.pc})", "Vector 14 → ISR de fallo de página",
          f"Excepción síncrona (fault): {intr.datos['mmu']}. La instrucción no se completa y PC={p.pc} se conserva "
          f"para reintentarla. Pasos: validar → obtener marco → cargar → reanudar.")
-    sim.memoria.resolver_fallo(p, pagina)
-    sim.procesos.bloquear(p, f"Fallo de página en {p.pid}.{pagina}: {p.pid} debe esperar a que el DMA cargue "
-                             "la página (evento de E/S).")
+    if sim.memoria.resolver_fallo(p, pagina):
+        sim.procesos.bloquear(p, f"Fallo de página en {p.pid}.{pagina}: {p.pid} debe esperar a que el DMA cargue "
+                                 "la página (evento de E/S).", espera="página")
+    else:
+        sim.procesos.bloquear(p, f"Fallo de página en {p.pid}.{pagina}: no hay ningún marco disponible; {p.pid} "
+                                 "espera a que se desocupe uno para poder cargar la página.", espera="marco")
 
 
 # ---------------------------------------------------------------------------

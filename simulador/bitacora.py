@@ -41,34 +41,42 @@ class Bitacora:
             "pid": p.pid, "estado": p.estado.value, "pc": p.pc, "padre": p.padre, "hijos": [],
             "prioridad": p.prioridad, "burst": p.burst_total, "rafaga_restante": p.rafaga_restante()
             if p.estado not in (Estado.TERMINADO, Estado.ZOMBIE) else 0,
-            "cpu_usado": p.cpu_usado, "quantum_restante": p.quantum_restante, "clase": p.clase,
+            "cpu_usado": p.cpu_usado, "pasos_total": len(p.guion), "fin": p.fin,
+            "primer_despacho": p.primer_despacho, "quantum_restante": p.quantum_restante, "clase": p.clase,
             "espera": p.tiempo_en_estado[Estado.LISTO], "llegada": p.llegada,
             "interrupciones": sum(sim.contador.por_proceso[p.pid].values()),
             "cambios_contexto": p.cambios_contexto, "operaciones_es": p.operaciones_es,
             "base": p.base, "limite": p.limite, "senal_pendiente": p.senal_pendiente,
-            "motivo": p.motivo_ultimo_cambio,
+            "motivo": p.motivo_ultimo_cambio, "motivo_fin": p.motivo_fin,
         }
+
+    def _quantum(self, p) -> str | None:
+        q = self.sim.planificador.quantum
+        return f"{q - p.quantum_restante}/{q}" if p and q and p.quantum_restante is not None else None
 
     def vista(self) -> dict[str, Any]:
         """Estado completo del sistema tras el paso (lo usan el visor y la consola)."""
         sim = self.sim
-        actual = sim.cpu.actual
-        q = sim.planificador.quantum
+        actual = sim.cpus[0].actual
         mem = sim.memoria
         return {
             "tick": sim.tick,
             "cpu": actual.pid if actual else None,
+            "cpus": [{"nombre": c.nombre, "pid": c.actual.pid if c.actual else None,
+                      "quantum": self._quantum(c.actual)} for c in sim.cpus],
             "modo": "kernel" if self.int_actual is not None else "usuario",
-            "quantum": (f"{q - actual.quantum_restante}/{q}"
-                        if actual and q and actual.quantum_restante is not None else None),
+            "quantum": self._quantum(actual),
             "listos": [p.pid for p in sim.procesos.listos],
             "nuevos": [p.pid for p in sim.procesos.cola_nuevos],
+            "suspendidos": [p.pid for p in sim.procesos.suspendidos],
+            "imr": sorted(sim.controlador.imr) if hasattr(sim, "controlador") else [],
             "disco": [{"pid": d.pid, "tipo": d.tipo, "fin": d.fin} for d in sim.disco.peticiones],
             "marcos": [{"id": m.id, "pagina": m.etiqueta, "cargando": m.en_transito,
                         "ultimo_uso": m.ultimo_uso} for m in mem.marcos],
             "mapa": mem.filas(),
             "tablas": {p.pid: mem.tabla_paginas(p.pid) for p in sim.procesos.pcbs},
-            "tlb": [f"{pid}.{pag}" for pid, pag in getattr(mem, "tlb", [])],
+            "tlb": [(f"{c.nombre}: " if len(sim.cpus) > 1 else "") + f"{pid}.{pag}"
+                    for c, tlb in zip(sim.cpus, getattr(mem, "tlbs", [])) for pid, pag in tlb],
             "mmu": mem.ultima_traduccion,
             "estados": {p.pid: p.estado.value for p in sim.procesos.pcbs},
             "motivos": {p.pid: p.motivo_ultimo_cambio for p in sim.procesos.pcbs},

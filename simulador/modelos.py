@@ -10,12 +10,14 @@ from typing import Any
 
 
 class Estado(str, Enum):
-    """Estados del proceso: los cinco de la Sesión 6 más ZOMBIE."""
+    """Estados del proceso: los cinco de la Sesión 6, ZOMBIE y los dos suspendidos (mediano plazo)."""
     NUEVO = "NUEVO"
     LISTO = "LISTO"
     EJECUTANDO = "EJECUTANDO"
     BLOQUEADO = "BLOQUEADO"
     ZOMBIE = "ZOMBIE"          # finalizó, pero aún conserva PCB y memoria
+    SUSPENDIDO_LISTO = "SUSPENDIDO_LISTO"          # fuera de memoria (swap); podría ejecutar
+    SUSPENDIDO_BLOQUEADO = "SUSPENDIDO_BLOQUEADO"  # fuera de memoria y esperando un evento
     TERMINADO = "TERMINADO"
 
 
@@ -39,7 +41,7 @@ class TipoPaso(str, Enum):
     MEM = "MEM"        # cambio en marcos, regiones o tablas de páginas
     EXEC = "EXEC"      # instrucción de cómputo completada
     SCHED = "SCHED"    # decisión de planificación sin cambio de proceso
-    PLAN = "PLAN"      # el planificador elige (corto o largo plazo)
+    PLAN = "PLAN"      # el planificador elige (corto, mediano o largo plazo)
 
 
 # ---------------------------------------------------------------------------
@@ -57,6 +59,10 @@ TRANSICIONES: dict[tuple[Estado, Estado], tuple[str, str]] = {
     (Estado.EJECUTANDO, Estado.ZOMBIE): ("T7", "Salida sin liberar"),
     (Estado.ZOMBIE, Estado.TERMINADO): ("T8", "Recolección"),
     (Estado.NUEVO, Estado.TERMINADO): ("T9", "Rechazado en la admisión"),
+    (Estado.LISTO, Estado.SUSPENDIDO_LISTO): ("T10", "Suspender"),
+    (Estado.BLOQUEADO, Estado.SUSPENDIDO_BLOQUEADO): ("T11", "Suspender"),
+    (Estado.SUSPENDIDO_BLOQUEADO, Estado.SUSPENDIDO_LISTO): ("T12", "Fin de E/S"),
+    (Estado.SUSPENDIDO_LISTO, Estado.LISTO): ("T13", "Reanudar"),
 }
 
 
@@ -86,9 +92,11 @@ class PCB:
     pc: int = 0
     quantum_restante: int | None = None
     motivo_ultimo_cambio: str = ""
+    motivo_fin: str = ""               # por qué terminó (no cambia al recolectar un zombie)
     tick_ultimo_cambio: int = 0
     espera_en: str | None = None
     reintento_desde: int | None = None
+    fallos_seguidos: int = 0           # veces seguidas que falló la misma instrucción
     primer_despacho: int | None = None
     fin: int | None = None
     zombie_desde: int | None = None
@@ -100,11 +108,13 @@ class PCB:
     senal_pendiente: str | None = None
     operaciones_es: int = 0
     cambios_contexto: int = 0
+    ultima_cpu: int | None = None      # para contar migraciones con varias CPU
     base: int | None = None            # MMU contigua
     limite: int | None = None
     tiempo_en_estado: dict[Estado, int] = field(
         default_factory=lambda: {Estado.LISTO: 0, Estado.EJECUTANDO: 0, Estado.BLOQUEADO: 0,
-                                 Estado.ZOMBIE: 0})
+                                 Estado.ZOMBIE: 0, Estado.SUSPENDIDO_LISTO: 0,
+                                 Estado.SUSPENDIDO_BLOQUEADO: 0})
 
     @property
     def instruccion_actual(self) -> Instruccion:
@@ -148,6 +158,7 @@ class Marco:
     ultimo_uso: int = -1       # lo lee LRU
     cargado_en: int = -1       # lo lee FIFO
     en_transito: bool = False  # DMA en curso: no puede ser víctima
+    fijado: bool = False       # no puede ser víctima hasta que se use (ver MAX_FALLOS_SEGUIDOS)
     del_so: bool = False       # reservado para el sistema operativo
 
     @property
@@ -200,6 +211,7 @@ class PeticionDisco:
     fin: int
     marco: int | None = None
     pagina: int | None = None
+    atendida: bool = False    # su IRQ14 ya fue aceptada
 
 
 @dataclass

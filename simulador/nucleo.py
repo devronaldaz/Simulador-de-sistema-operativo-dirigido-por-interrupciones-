@@ -19,6 +19,7 @@ from .ivt import TablaVectores
 from .memoria import crear_gestor
 from .planificacion import Planificador
 from .planificacion.despachador import Despachador
+from .planificacion.mediano import PlanificadorMedianoPlazo
 from .procesos import GestorProcesos
 from .reloj import Reloj
 
@@ -30,11 +31,13 @@ class Simulador:
         self.reloj = Reloj(self.config.periodo_timer)
         self.contador = ContadorInterrupciones([p.pid for p in self.escenario.procesos])
         self.bitacora = Bitacora(self)
-        self.cpu = CPU(self)
+        self.cpus = [CPU(self, n) for n in range(self.config.cpus)]
+        self.cpu = self.cpus[0]          # CPU "en turno": la que ejecuta o atiende la ISR actual
         self.disco = Disco()
         self.planificador = Planificador(self.config)
         self.procesos = GestorProcesos(self, self.escenario.procesos)
         self.memoria = crear_gestor(self)
+        self.mediano_plazo = PlanificadorMedianoPlazo(self)
         self.despachador = Despachador(self)
         self.ivt = TablaVectores()
         self.controlador = ControladorInterrupciones(self)
@@ -52,7 +55,7 @@ class Simulador:
     def iniciar(self) -> None:
         """Frontera t=0: llegadas iniciales y primer despacho."""
         self.iniciado = True
-        self.controlador.atender_frontera(None, self.procesos.llegadas(0), False, [], False)
+        self._frontera(0, [], False)
         self.despachador.despachar()
         self.bitacora.cerrar_tick()
 
@@ -60,16 +63,22 @@ class Simulador:
         """Un tick completo: fases F1 a F6 del informe."""
         t = self.reloj.avanzar()                                    # F1
         self.procesos.acumular_tiempos()
-        senal = self.cpu.ejecutar()                                 # F2
-        llegadas = self.procesos.llegadas(t)                        # F3
-        fines = self.disco.completadas(t)
-        eventos = self.agenda.extraer(t)
-        nmi = any(e.tipo == "NMI" for e in eventos)
-        kills = [e.pid for e in eventos if e.tipo == "KILL"]
-        self.controlador.atender_frontera(senal, llegadas, self.reloj.hay_timer(), fines, nmi, kills)   # F4
-        self.disco.retirar(t)
+        senales = []
+        for cpu in self.cpus:                                       # F2: cada CPU ejecuta una instrucción
+            self.cpu = cpu
+            senal = cpu.ejecutar()
+            if senal:
+                senales.append((cpu, senal))
+        self.cpu = self.cpus[0]
+        self._frontera(t, senales, self.reloj.hay_timer())          # F3 y F4
+        self.disco.retirar()
         self.despachador.despachar()                                # F5
         self.bitacora.cerrar_tick()                                 # F6
+
+    def _frontera(self, t: int, senales: list, hay_timer: bool) -> None:
+        """F3: recoge llegadas, fines de disco y eventos externos. F4: el controlador los atiende."""
+        self.controlador.atender_frontera(senales, self.procesos.llegadas(t), hay_timer,
+                                          self.disco.completadas(t), self.agenda.extraer(t))
 
     def ejecutar(self) -> "Simulador":
         if not self.iniciado:

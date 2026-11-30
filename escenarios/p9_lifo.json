@@ -1,0 +1,13 @@
+{
+  "nombre": "LIFO: el último en llegar se atiende primero (comparar --planificador FCFS y LIFO)",
+  "config": {
+    "planificador": "LIFO",
+    "marcos": 4
+  },
+  "procesos": [
+    {"pid": "P1", "llegada": 0, "burst": 5},
+    {"pid": "P2", "llegada": 1, "burst": 3},
+    {"pid": "P3", "llegada": 2, "burst": 2},
+    {"pid": "P4", "llegada": 3, "burst": 4}
+  ]
+}

@@ -1,7 +1,7 @@
 """Planificador de corto plazo enchufable (Sesión 6 – Planificación).
 
 Un algoritmo se define por tres ejes que se combinan libremente:
-  - criterio de orden: llegada (FCFS/RR), ráfaga (SJF) o prioridad;
+  - criterio de orden: llegada (FCFS/RR), pila (LIFO), ráfaga (SJF) o prioridad;
   - quantum: sí (RR) o no;
   - expropiación por llegada: sí o no (SJF expropiativo, prioridades).
 La prioridad (fija o dinámica) se puede sumar a cualquier algoritmo: así
@@ -21,6 +21,8 @@ if TYPE_CHECKING:
 ALGORITMOS: dict[str, dict] = {
     "FCFS": {"criterio": "llegada", "quantum": False, "expropiativo": False,
              "descripcion": "Primero en llegar, primero en ser atendido (no expropiativo)"},
+    "LIFO": {"criterio": "pila", "quantum": False, "expropiativo": False,
+             "descripcion": "Último en llegar a la cola, primero en ser atendido (no expropiativo)"},
     "SJF": {"criterio": "rafaga", "quantum": False, "expropiativo": False,
             "descripcion": "Menor próxima ráfaga de CPU; con expropiativo=true es SRTF"},
     "RR": {"criterio": "llegada", "quantum": True, "expropiativo": False,
@@ -76,15 +78,24 @@ class Planificador:
     def criterio_texto(self) -> str:
         if self.usa_prioridad and self.criterio == "rafaga":
             return "mayor prioridad y, a igualdad, menor ráfaga"
+        if self.usa_prioridad and self.criterio == "pila":
+            return "mayor prioridad y, a igualdad, el último que entró a la cola"
         if self.usa_prioridad:
             return "mayor prioridad (menor número) y, a igualdad, orden de llegada"
         if self.criterio == "rafaga":
             return "menor próxima ráfaga de CPU (desempate: orden de llegada)"
+        if self.criterio == "pila":
+            return "el último que entró a la cola (la cola funciona como pila)"
         return "orden de llegada a la cola (la cabeza)"
 
+    def siguiente(self, listos: deque[PCB]) -> PCB:
+        """El mejor candidato, sin sacarlo. `min` es estable: a igual clave gana el más antiguo
+        de la cola (en LIFO, que la recorre al revés, gana el más nuevo)."""
+        return min(reversed(listos) if self.criterio == "pila" else listos, key=self.clave)
+
     def elegir(self, listos: deque[PCB]) -> PCB:
-        """Saca y devuelve el proceso elegido. `min` es estable: a igual clave gana el más antiguo en la cola."""
-        elegido = min(listos, key=self.clave)
+        """Saca y devuelve el proceso elegido."""
+        elegido = self.siguiente(listos)
         listos.remove(elegido)
         return elegido
 

@@ -77,6 +77,21 @@ class GestorMemoriaContigua:
     def residente(self, pid: str, pagina: int) -> bool:
         return True
 
+    def podria_caber(self, p: PCB) -> bool:
+        """¿Cabría con toda la memoria de procesos libre? Si no, nunca se podrá admitir."""
+        return self.tamano_de(p) <= self.sim.config.memoria_total - self.sim.config.memoria_so
+
+    def cabe(self, p: PCB, sin: PCB | None = None) -> bool:
+        """¿Hay un hueco suficiente ahora? Con `sin`, como si la región de ese proceso ya estuviera libre."""
+        hueco = mayor = 0
+        for r in self.regiones:
+            hueco = hueco + r.tamano if r.dueño is None or (sin and r.dueño == sin.pid) else 0
+            mayor = max(mayor, hueco)
+        return self.tamano_de(p) <= mayor
+
+    def atender_espera_marcos(self) -> None:
+        """Sin paginación no hay fallos que esperen un marco."""
+
     def admitir(self, p: PCB) -> bool:
         necesario = self.tamano_de(p)
         huecos = [r for r in self.regiones if r.dueño is None]
@@ -121,10 +136,19 @@ class GestorMemoriaContigua:
     def vaciar_tlb(self) -> bool:
         return False
 
-    def liberar(self, p: PCB) -> None:
+    def recargar(self, p: PCB) -> None:
+        """Vuelve de swap: puede quedar en otra dirección (relocalización con el registro base)."""
+        self.admitir(p)
+
+    def descargar(self, p: PCB) -> None:
+        self.liberar(p, f"{p.pid} sale a swap")
+        p.base = p.limite = None
+
+    def liberar(self, p: PCB, motivo: str | None = None) -> None:
         region = next((r for r in self.regiones if r.dueño == p.pid), None)
         if region is None:
             return
+        motivo = motivo or f"{p.pid} terminó"
         antes = str(self)
         region.dueño = None
         fusionadas = []
@@ -135,7 +159,7 @@ class GestorMemoriaContigua:
                 fusionadas.append(r)
         self.regiones = fusionadas
         self.sim.bitacora.registrar(TipoPaso.MEM, "Gestor de memoria", antes, str(self),
-            f"{p.pid} terminó: su región 0x{p.base:X}–0x{p.base + p.limite - 1:X} vuelve a la lista de huecos "
+            f"{motivo}: su región 0x{p.base:X}–0x{p.base + p.limite - 1:X} vuelve a la lista de huecos "
             "y se fusiona con los huecos vecinos.")
 
     def filas(self) -> list[dict]:

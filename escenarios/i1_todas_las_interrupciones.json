@@ -1,0 +1,26 @@
+{
+  "nombre": "Los 9 tipos de interrupción: anidamiento, NMI con IF=0, IMR e interrupción sin cambio de proceso",
+  "config": {
+    "planificador": "RR",
+    "quantum": 4,
+    "marcos": 5,
+    "worst_time": 8,
+    "worst_time_modo": "truncar",
+    "latencia_read": 3,
+    "latencia_fallo": 3
+  },
+  "procesos": [
+    {"pid": "P1", "llegada": 0, "guion": ["cpu:0", "syscall:0:getpid", "cpu:1", "cpu:1", "exit:1"]},
+    {"pid": "P2", "llegada": 0, "guion": ["cpu:0", "read:0", "cpu:0", "div0:0"]},
+    {"pid": "P3", "llegada": 1, "tamano": 8192, "guion": ["cpu:0", "cpu:1", "cpu:5", "exit:0"]},
+    {"pid": "P4", "llegada": 2, "burst": 12},
+    {"pid": "P5", "llegada": 3, "burst": 10}
+  ],
+  "eventos_externos": [
+    {"tick": 3, "tipo": "NMI"},
+    {"tick": 6, "tipo": "MASCARA"},
+    {"tick": 7, "tipo": "NMI"},
+    {"tick": 12, "tipo": "DESMASCARA"},
+    {"tick": 14, "tipo": "KILL", "pid": "P5"}
+  ]
+}

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
@@ -26,7 +27,13 @@ OPCIONES = {
     "mmu": {"paginada", "contigua"},
     "ajuste": {"primer", "mejor", "peor", "siguiente"},
     "alcance": {"global", "local"},
+    "mediano_plazo": {"off", "on"},
 }
+EVENTOS = {"NMI", "KILL", "MASCARA", "DESMASCARA"}
+PID_VALIDO = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,11}")
+PID_RESERVADOS = {"SO", "SISTEMA", "INIT"}
+MAX_PROCESOS = 50
+MAX_INSTRUCCIONES = 5000      # en total: cada paso guarda una vista completa del sistema
 
 
 class ErrorEscenario(ValueError):
@@ -36,7 +43,7 @@ class ErrorEscenario(ValueError):
 @dataclass
 class Config:
     # --- planificación de corto plazo ---
-    planificador: str = "RR"                 # FCFS | SJF | RR | PRIORIDAD
+    planificador: str = "RR"                 # FCFS | LIFO | SJF | RR | PRIORIDAD
     quantum: int = 4
     expropiativo: bool | None = None         # None = el valor propio del algoritmo
     prioridad: str = "off"                   # off | fija | dinamica (se combina con cualquier algoritmo)
@@ -52,6 +59,8 @@ class Config:
     politica_zombie: str = "inmediata"       # inmediata | recolector
     recolector_ticks: int = 3                # ticks que un proceso permanece zombie
     grado_multiprogramacion: int = 0         # máximo de procesos admitidos (0 = sin límite)
+    mediano_plazo: str = "off"               # off | on (suspender y reanudar procesos)
+    cpus: int = 1                            # procesadores (cola de listos global)
     # --- memoria ---
     mmu: str = "paginada"                    # paginada | contigua
     marcos: int = 3                          # marcos para procesos (paginada)
@@ -81,7 +90,7 @@ class Config:
 @dataclass
 class EventoExterno:
     tick: int
-    tipo: str              # "NMI" | "KILL"
+    tipo: str              # "NMI" | "KILL" | "MASCARA" | "DESMASCARA" (IRQ14 en el IMR)
     pid: str | None = None
 
 
@@ -129,8 +138,64 @@ def guion_desde_burst(burst: int, paginas: int, es: list[int]) -> list[str]:
     return guion
 
 
+def _entero(valor: Any, que: str, minimo: int, maximo: int = 10 ** 9) -> int:
+    """Exige un entero de verdad: ni texto, ni decimales, ni true/false."""
+    if isinstance(valor, bool) or not isinstance(valor, int):
+        raise ErrorEscenario(f"{que} debe ser un número entero (se recibió {valor!r})")
+    if not minimo <= valor <= maximo:
+        raise ErrorEscenario(f"{que} debe ser >= {minimo}" if valor < minimo else f"{que} debe ser <= {maximo}")
+    return valor
+
+
+def _lista(valor: Any, que: str, tipo: type) -> list:
+    if not isinstance(valor, list) or not all(isinstance(x, tipo) for x in valor):
+        raise ErrorEscenario(f"{que} debe ser una lista de {'objetos' if tipo is dict else 'textos'}")
+    return valor
+
+
+def _validar_config(cfg: Config) -> None:
+    for nombre, opciones in OPCIONES.items():
+        valor = getattr(cfg, nombre)
+        if not isinstance(valor, str) or valor not in opciones:
+            raise ErrorEscenario(f"{nombre} = '{valor}' no válido; use {sorted(opciones)}")
+    for nombre in ("quantum", "marcos", "periodo_timer", "latencia_read", "latencia_fallo", "tamano_marco",
+                   "recolector_ticks", "ws_delta", "memoria_total", "max_ticks", "ma_ns", "trpf_ns"):
+        _entero(getattr(cfg, nombre), f"'{nombre}'", 1)
+    for nombre in ("aging", "worst_time", "grado_multiprogramacion", "marcos_so", "tlb", "latencia_swap",
+                   "memoria_so", "tlb_ns"):
+        _entero(getattr(cfg, nombre), f"'{nombre}'", 0)
+    _entero(cfg.cpus, "'cpus'", 1, 8)
+    _entero(cfg.marcos + cfg.marcos_so, "el total de marcos", 1, 1024)
+    _entero(cfg.max_ticks, "'max_ticks'", 1, 20_000)
+    if cfg.memoria_so >= cfg.memoria_total:
+        raise ErrorEscenario("'memoria_so' debe ser menor que 'memoria_total'")
+    if not isinstance(cfg.pagina_0_residente_al_admitir, bool):
+        raise ErrorEscenario("'pagina_0_residente_al_admitir' debe ser true o false")
+    if cfg.expropiativo is not None and not isinstance(cfg.expropiativo, bool):
+        raise ErrorEscenario("'expropiativo' debe ser true, false o null")
+
+
+def _leer_eventos(datos: dict[str, Any], procesos: list[PCB]) -> list[EventoExterno]:
+    eventos = []
+    for e in _lista(datos.get("eventos_externos", []), "'eventos_externos'", dict):
+        tipo = e.get("tipo")
+        if tipo not in EVENTOS:
+            raise ErrorEscenario(f"evento externo inválido: {e} (use {sorted(EVENTOS)})")
+        tick = _entero(e.get("tick"), f"el tick del evento {tipo}", 0)
+        if tipo == "KILL" and not any(q.pid == e.get("pid") for q in procesos):
+            raise ErrorEscenario(f"KILL a un PID inexistente: {e}")
+        eventos.append(EventoExterno(tick, tipo, e.get("pid")))
+    # Si la máscara nunca se quitara, los procesos que esperan al disco no terminarían nunca.
+    mascaras = [e.tick for e in eventos if e.tipo == "MASCARA"]
+    if mascaras and max(mascaras) >= max((e.tick for e in eventos if e.tipo == "DESMASCARA"), default=-1):
+        raise ErrorEscenario("todo evento MASCARA necesita un DESMASCARA en un tick posterior")
+    return eventos
+
+
 def desde_dict(datos: dict[str, Any], **sobrescribir: Any) -> Escenario:
     """Valida un escenario ya leído y aplica los parámetros de la línea de comandos."""
+    if not isinstance(datos, dict) or not isinstance(datos.get("config", {}), dict):
+        raise ErrorEscenario("el escenario y su 'config' deben ser objetos JSON")
     cfg_datos = dict(datos.get("config", {}))
     cfg_datos.update({k: v for k, v in sobrescribir.items() if v is not None})
     validos = {f.name for f in fields(Config)}
@@ -138,58 +203,58 @@ def desde_dict(datos: dict[str, Any], **sobrescribir: Any) -> Escenario:
     if desconocidos:
         raise ErrorEscenario(f"parámetros de configuración desconocidos: {sorted(desconocidos)}")
     cfg = Config(**cfg_datos)
-    for nombre, opciones in OPCIONES.items():
-        if getattr(cfg, nombre) not in opciones:
-            raise ErrorEscenario(f"{nombre} = '{getattr(cfg, nombre)}' no válido; use {sorted(opciones)}")
-    for nombre in ("quantum", "marcos", "periodo_timer", "latencia_read", "latencia_fallo", "tamano_marco",
-                   "recolector_ticks", "ws_delta"):
-        if getattr(cfg, nombre) < 1:
-            raise ErrorEscenario(f"'{nombre}' debe ser >= 1")
-    for nombre in ("aging", "worst_time", "grado_multiprogramacion", "marcos_so", "tlb", "latencia_swap"):
-        if getattr(cfg, nombre) < 0:
-            raise ErrorEscenario(f"'{nombre}' no puede ser negativo")
+    _validar_config(cfg)
 
     procesos: list[PCB] = []
-    for p in datos.get("procesos", []):
+    for p in _lista(datos.get("procesos", []), "'procesos'", dict):
         pid = p.get("pid")
         if not pid:
             raise ErrorEscenario("todo proceso necesita 'pid'")
+        if not isinstance(pid, str) or not PID_VALIDO.fullmatch(pid) or pid.upper() in PID_RESERVADOS:
+            raise ErrorEscenario(f"PID inválido {pid!r}: empiece con una letra y use hasta 12 letras, números, '_' o '-' "
+                                 f"(no puede ser {', '.join(sorted(PID_RESERVADOS))})")
         if any(q.pid == pid for q in procesos):
             raise ErrorEscenario(f"PID repetido: {pid}")
         burst, tamano = p.get("burst"), p.get("tamano")
+        if tamano is not None:
+            _entero(tamano, f"{pid}: el tamaño", 1)
+        if burst is not None:
+            _entero(burst, f"{pid}: el burst", 1, MAX_INSTRUCCIONES)
         if "guion" in p:
-            textos = p["guion"]
+            textos = _lista(p["guion"], f"{pid}: el guion", str)
         else:                                         # notación corta: burst y tamaño
             if burst is None:
                 if cfg.worst_time and cfg.worst_time_modo == "defecto":
                     burst = cfg.worst_time
                 else:
                     raise ErrorEscenario(f"{pid}: indique 'guion' o 'burst'")
-            if int(burst) < 1:
-                raise ErrorEscenario(f"{pid}: el burst debe ser >= 1")
-            paginas = max(1, math.ceil(int(tamano) / cfg.tamano_marco)) if tamano else 1
-            textos = guion_desde_burst(int(burst), paginas, [int(x) for x in p.get("es", [])])
+            _entero(burst, f"{pid}: el burst", 1, MAX_INSTRUCCIONES)
+            paginas = max(1, math.ceil(tamano / cfg.tamano_marco)) if tamano else 1
+            es = p.get("es", [])
+            if not isinstance(es, list):
+                raise ErrorEscenario(f"{pid}: 'es' debe ser una lista de ticks")
+            for x in es:
+                _entero(x, f"{pid}: cada tick de E/S", 1)
+                if x >= burst:
+                    raise ErrorEscenario(f"{pid}: la E/S tras el tick {x} no cabe en un burst de {burst} "
+                                         f"(use valores de 1 a {burst - 1})")
+            textos = guion_desde_burst(burst, paginas, es)
         guion = [parsear_instruccion(i, cfg.tamano_marco) for i in textos]
         if not guion or guion[-1].op not in ("exit", "div0"):
             raise ErrorEscenario(f"el guion de {pid} debe terminar en exit o div0")
-        if int(p.get("llegada", 0)) < 0:
-            raise ErrorEscenario(f"llegada negativa en {pid}")
-        prioridad = int(p.get("prioridad", 1))
-        procesos.append(PCB(pid=pid, llegada=int(p.get("llegada", 0)), guion=guion, prioridad=prioridad,
-                            prioridad_inicial=prioridad, burst=int(burst) if burst is not None else None,
-                            tamano=int(tamano) if tamano is not None else None))
+        if any(i.op in ("exit", "div0") for i in guion[:-1]):
+            raise ErrorEscenario(f"en el guion de {pid}, exit o div0 solo puede ser la última instrucción")
+        llegada = _entero(p.get("llegada", 0), f"{pid}: la llegada", 0, cfg.max_ticks - 1)
+        prioridad = _entero(p.get("prioridad", 1), f"{pid}: la prioridad", 0)
+        procesos.append(PCB(pid=pid, llegada=llegada, guion=guion, prioridad=prioridad,
+                            prioridad_inicial=prioridad, burst=burst, tamano=tamano))
     if not procesos:
         raise ErrorEscenario("el escenario no tiene procesos")
+    if len(procesos) > MAX_PROCESOS or sum(len(p.guion) for p in procesos) > MAX_INSTRUCCIONES:
+        raise ErrorEscenario(f"escenario demasiado grande: hasta {MAX_PROCESOS} procesos y {MAX_INSTRUCCIONES} "
+                             "instrucciones en total")
 
-    eventos = []
-    for e in datos.get("eventos_externos", []):
-        tipo, tick = e.get("tipo"), int(e.get("tick", -1))
-        if tipo not in ("NMI", "KILL") or tick < 0:
-            raise ErrorEscenario(f"evento externo inválido: {e}")
-        if tipo == "KILL" and not any(q.pid == e.get("pid") for q in procesos):
-            raise ErrorEscenario(f"KILL a un PID inexistente: {e}")
-        eventos.append(EventoExterno(tick, tipo, e.get("pid")))
-    return Escenario(datos.get("nombre", "sin nombre"), cfg, procesos, eventos)
+    return Escenario(str(datos.get("nombre", "sin nombre")), cfg, procesos, _leer_eventos(datos, procesos))
 
 
 def cargar_escenario(ruta: str | Path, **sobrescribir: Any) -> Escenario:

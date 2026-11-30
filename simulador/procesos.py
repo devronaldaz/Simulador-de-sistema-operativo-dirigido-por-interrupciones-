@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from .modelos import PCB, TRANSICIONES, Estado, TipoPaso
 
 if TYPE_CHECKING:
+    from .cpu import CPU
     from .nucleo import Simulador
 
 
@@ -34,10 +35,22 @@ class GestorProcesos:
         self.listos: deque[PCB] = deque()   # cola de listos
         self.cola_disco: list[PCB] = []     # cola de espera del disco
         self.cola_nuevos: list[PCB] = []    # esperan admisión del planificador de largo plazo
+        self.suspendidos: list[PCB] = []    # fuera de memoria (planificador de mediano plazo)
         self.momento = "4 · se crean los procesos iniciales"   # momento de planificación (Sesión 6, diap. 9)
         self.rechazados = 0
 
     # ---- consultas ----------------------------------------------------------
+    pids = staticmethod(cola)
+
+    def cpu_de(self, p: PCB) -> "CPU":
+        """CPU en la que ejecuta `p`."""
+        return next(c for c in self.sim.cpus if c.actual is p)
+
+    def hay_cupo(self, liberados: int = 0) -> bool:
+        """¿El grado de multiprogramación permite un proceso más en memoria?"""
+        grado = self.sim.config.grado_multiprogramacion
+        return not grado or self.admitidos() - liberados < grado
+
     def pcb(self, pid: str) -> PCB:
         return next(p for p in self.pcbs if p.pid == pid)
 
@@ -74,12 +87,19 @@ class GestorProcesos:
         cfg = self.sim.config
         if cfg.worst_time and cfg.worst_time_modo == "rechazar" and p.burst_total > cfg.worst_time:
             self.rechazados += 1
-            p.fin = self.sim.tick
+            p.fin, p.motivo_fin = self.sim.tick, "Rechazado en la admisión: no llegó a ejecutar."
             self._transicion(p, Estado.TERMINADO, "Planificador de largo plazo",
                              f"Rechazado: su ráfaga ({p.burst_total}) supera el worst time ({cfg.worst_time}); "
                              "no se admite al sistema.", "pide admisión", "no admitido")
             return
-        if cfg.grado_multiprogramacion and self.admitidos() >= cfg.grado_multiprogramacion:
+        if not self.sim.memoria.podria_caber(p):
+            self.rechazados += 1
+            p.fin, p.motivo_fin = self.sim.tick, "Rechazado en la admisión: no llegó a ejecutar."
+            self._transicion(p, Estado.TERMINADO, "Planificador de largo plazo",
+                             f"Rechazado: {p.pid} necesita más memoria que toda la disponible para procesos, así que "
+                             "nunca podría cargarse.", "pide admisión", "no admitido")
+            return
+        if not self.hay_cupo():
             self.cola_nuevos.append(p)
             self.sim.bitacora.registrar(TipoPaso.PLAN, "Planificador de largo plazo",
                 f"admitidos: {self.admitidos()}", f"{p.pid} espera en NUEVO · cola de nuevos {cola(self.cola_nuevos)}",
@@ -93,9 +113,9 @@ class GestorProcesos:
 
     def admitir_pendientes(self) -> None:
         """Al terminar un proceso, el planificador de largo plazo revisa la cola de nuevos."""
-        cfg = self.sim.config
+        self.sim.mediano_plazo.reanudar_pendientes()      # primero, los que ya estaban en el sistema
         while self.cola_nuevos:
-            if cfg.grado_multiprogramacion and self.admitidos() >= cfg.grado_multiprogramacion:
+            if not self.hay_cupo():
                 return
             p = self.cola_nuevos[0]
             if not self.sim.memoria.admitir(p):
@@ -117,28 +137,38 @@ class GestorProcesos:
 
     # ---- corto plazo -----------------------------------------------------------
     def poner_en_cpu(self, p: PCB, cola_antes: str, causa: str) -> None:  # T2
-        self.sim.cpu.actual = p
+        cpu = self.sim.cpu
+        cpu.actual = p
         self._transicion(p, Estado.EJECUTANDO, "Despachador (cambio de contexto)", causa,
-                         f"cola listos {cola_antes}", f"CPU={p.pid} · cola listos {cola(self.listos)}")
+                         f"cola listos {cola_antes}", f"{cpu.nombre}={p.pid} · cola listos {cola(self.listos)}")
 
     def expropiar(self, p: PCB, causa: str, componente: str | None = None) -> None:   # T3
         antes = cola(self.listos)
+        cpu = self.cpu_de(p)
         self.listos.append(p)
-        self.sim.cpu.actual = None
+        cpu.actual = None
         self.momento = f"2 · {p.pid} pasó de ejecutando a listo"
         self._transicion(p, Estado.LISTO, componente or f"Planificador {self.sim.planificador.nombre} (cambio de contexto)",
-                         causa, f"CPU={p.pid} · cola listos {antes}", f"CPU libre · cola listos {cola(self.listos)}")
+                         causa, f"{cpu.nombre}={p.pid} · cola listos {antes}",
+                         f"{cpu.nombre} libre · cola listos {cola(self.listos)}")
 
-    def bloquear(self, p: PCB, causa: str) -> None:                      # T4
+    def bloquear(self, p: PCB, causa: str, espera: str = "disco") -> None:   # T4
+        """`espera`: "disco" (read), "página" (DMA de un fallo) o "marco" (ninguno disponible)."""
         antes = cola(self.cola_disco)
         self.cola_disco.append(p)
-        p.espera_en = "disco"
-        self.sim.cpu.actual = None
+        p.espera_en = espera
+        cpu = self.cpu_de(p)
+        cpu.actual = None
         self.momento = f"1 · {p.pid} se bloqueó"
         self._transicion(p, Estado.BLOQUEADO, "Gestor de procesos", causa,
-                         f"CPU={p.pid} · cola disco {antes}", f"CPU libre · cola disco {cola(self.cola_disco)}")
+                         f"{cpu.nombre}={p.pid} · cola disco {antes}", f"{cpu.nombre} libre · cola disco {cola(self.cola_disco)}")
 
-    def desbloquear(self, p: PCB, causa: str) -> None:                   # T5
+    def desbloquear(self, p: PCB, causa: str) -> None:                   # T5 (o T12 si está suspendido)
+        if p.estado == Estado.SUSPENDIDO_BLOQUEADO:
+            p.espera_en = None
+            self._transicion(p, Estado.SUSPENDIDO_LISTO, "Gestor de procesos", causa,
+                             "en swap · espera E/S", "en swap · listo para volver")
+            return
         antes_d, antes_l = cola(self.cola_disco), cola(self.listos)
         self.cola_disco.remove(p)
         p.espera_en = None
@@ -148,13 +178,38 @@ class GestorProcesos:
                          f"cola disco {antes_d} · cola listos {antes_l}",
                          f"cola disco {cola(self.cola_disco)} · cola listos {cola(self.listos)}")
 
+    # ---- mediano plazo: suspender y reanudar ------------------------------------
+    def suspender(self, p: PCB, causa: str) -> None:                     # T10 y T11
+        self.suspendidos.append(p)
+        if p.estado == Estado.LISTO:
+            antes = cola(self.listos)
+            self.listos.remove(p)
+            self._transicion(p, Estado.SUSPENDIDO_LISTO, "Gestor de procesos", causa,
+                             f"cola listos {antes}", f"cola listos {cola(self.listos)} · suspendidos {cola(self.suspendidos)}")
+        else:
+            antes = cola(self.cola_disco)
+            self.cola_disco.remove(p)
+            self._transicion(p, Estado.SUSPENDIDO_BLOQUEADO, "Gestor de procesos", causa,
+                             f"cola disco {antes}", f"cola disco {cola(self.cola_disco)} · suspendidos {cola(self.suspendidos)}")
+
+    def reanudar(self, p: PCB) -> None:                                  # T13
+        antes = cola(self.suspendidos)
+        self.suspendidos.remove(p)
+        self.listos.append(p)
+        self.momento = f"(mediano plazo) {p.pid} volvió de swap a listo"
+        self._transicion(p, Estado.LISTO, "Gestor de procesos",
+                         f"Mediano plazo: {p.pid} ya está otra vez en memoria; entra al final de la cola de listos "
+                         f"y seguirá desde PC={p.pc}.",
+                         f"suspendidos {antes}", f"cola listos {cola(self.listos)}")
+
     # ---- finalización: inmediata (T6) o pasando por zombie (T7 + T8) -----------
     def terminar(self, p: PCB, causa: str) -> None:
-        p.fin = self.sim.tick
-        self.sim.cpu.actual = None
+        p.fin, p.motivo_fin = self.sim.tick, causa
+        cpu = self.cpu_de(p)
+        cpu.actual = None
         self.momento = f"5 · {p.pid} finalizó"
         if self.sim.config.politica_zombie == "inmediata":
-            self._transicion(p, Estado.TERMINADO, "Gestor de procesos", causa, f"CPU={p.pid}", "CPU libre")
+            self._transicion(p, Estado.TERMINADO, "Gestor de procesos", causa, f"{cpu.nombre}={p.pid}", f"{cpu.nombre} libre")
             self.sim.memoria.liberar(p)
             self.admitir_pendientes()
         else:
@@ -162,7 +217,7 @@ class GestorProcesos:
             self._transicion(p, Estado.ZOMBIE, "Gestor de procesos",
                              f"{causa} Pasa a ZOMBIE: deja de competir por la CPU pero conserva su PCB y su memoria "
                              f"hasta que init recoja su estado de salida (en {self.sim.config.recolector_ticks} ticks).",
-                             f"CPU={p.pid}", "CPU libre · recursos retenidos")
+                             f"{cpu.nombre}={p.pid}", f"{cpu.nombre} libre · recursos retenidos")
 
     def recolectar(self, p: PCB) -> None:                                # T8
         self._transicion(p, Estado.TERMINADO, "Recolector (init)",
@@ -175,9 +230,9 @@ class GestorProcesos:
     # ---- invariantes E1–E5 -------------------------------------------------------
     def verificar_invariantes(self) -> None:
         ejecutando = [p for p in self.pcbs if p.estado == Estado.EJECUTANDO]
-        actual = self.sim.cpu.actual
-        assert len(ejecutando) <= 1, "E1: más de un proceso en EJECUTANDO"
-        assert (ejecutando[0] if ejecutando else None) is actual, "E1: la CPU no coincide con el proceso EJECUTANDO"
+        en_cpu = [c.actual for c in self.sim.cpus if c.actual is not None]
+        assert len(ejecutando) <= len(self.sim.cpus), "E1: más procesos en EJECUTANDO que CPU"
+        assert sorted(map(id, ejecutando)) == sorted(map(id, en_cpu)), "E1: las CPU no coinciden con los EJECUTANDO"
         for p in self.pcbs:
             en_listos = sum(1 for q in self.listos if q is p)
             en_disco = sum(1 for q in self.cola_disco if q is p)
@@ -187,3 +242,5 @@ class GestorProcesos:
                 assert en_disco == 1 and en_listos == 0, f"E3: {p.pid} BLOQUEADO no está en una cola de espera"
             else:
                 assert en_listos == 0 and en_disco == 0, f"E4: {p.pid} {p.estado.value} no debe estar en colas"
+            suspendido = p.estado in (Estado.SUSPENDIDO_LISTO, Estado.SUSPENDIDO_BLOQUEADO)
+            assert (p in self.suspendidos) == suspendido, f"E5: {p.pid} y la lista de suspendidos no coinciden"

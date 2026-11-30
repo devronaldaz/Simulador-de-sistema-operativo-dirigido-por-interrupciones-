@@ -11,6 +11,11 @@ from .reemplazo import CRITERIOS, POLITICAS
 if TYPE_CHECKING:
     from ..nucleo import Simulador
 
+# Si a un proceso le quitan la página antes de reintentar la instrucción tantas veces seguidas, la siguiente
+# vez su marco se fija hasta que la use. Sin esto, varios procesos con muy pocos marcos podrían quitarse las
+# páginas unos a otros para siempre. Con menos robos, la hiperpaginación se simula tal cual (escenario S8).
+MAX_FALLOS_SEGUIDOS = 3
+
 
 @dataclass
 class Acceso:
@@ -41,7 +46,8 @@ class GestorMemoria:
         self.alcance = cfg.alcance
         self.manecilla = cfg.marcos_so                       # Clock: empieza en el primer marco de procesos
         self.tlb_capacidad = cfg.tlb
-        self.tlb: list[tuple[str, int]] = []                 # (pid, página), en orden de uso (LRU)
+        self.tlbs: list[list[tuple[str, int]]] = [[] for _ in sim.cpus]   # una TLB por CPU, en orden de uso (LRU)
+        self.espera_marco: list[tuple[PCB, int]] = []        # fallos que esperan a que haya un marco disponible
         self.referencias: dict[str, list[int]] = {}          # historial de páginas por proceso (conjunto de trabajo)
         self.ultima_traduccion = ""
         self.fallos = self.reemplazos = self.escrituras_swap = self.accesos = 0
@@ -51,6 +57,17 @@ class GestorMemoria:
         return " ".join(str(m) for m in self.marcos if not m.del_so)
 
     # ---- consultas -------------------------------------------------------
+    @property
+    def tlb(self) -> list[tuple[str, int]]:
+        """TLB de la CPU en turno."""
+        return self.tlbs[self.sim.cpu.id]
+
+    def podria_caber(self, p: PCB) -> bool:
+        return True            # paginación por demanda: siempre puede empezar
+
+    def cabe(self, p: PCB, sin: PCB | None = None) -> bool:
+        return True
+
     def residente(self, pid: str, pagina: int) -> bool:
         return pagina in self.tablas.get(pid, {})
 
@@ -94,6 +111,7 @@ class GestorMemoria:
             entrada.m = True
         marco = self.marcos[entrada.marco]
         marco.ultimo_uso = self.sim.tick
+        marco.fijado = False            # la instrucción que falló ya se reintentó
         _, _, pa = traducir_paginada(va, self.tam, marco.id)
         texto = (f"MMU: VA={va} → p={ins.pagina}, d={d} · {tlb}marco {marco.id} → PA={pa} (0x{pa:X})"
                  + (" · escritura: M=1" if escritura else ""))
@@ -110,27 +128,32 @@ class GestorMemoria:
 
     # ---- marcos ------------------------------------------------------------
     def _candidatos(self, solicitante: str) -> list[Marco]:
-        ocupados = [m for m in self.marcos if m.pid is not None and not m.en_transito and not m.del_so]
+        ocupados = [m for m in self.marcos
+                    if m.pid is not None and not (m.en_transito or m.fijado or m.del_so)]
         if self.alcance == "local":
             propios = [m for m in ocupados if m.pid == solicitante]
             return propios or ocupados       # sin marcos propios no hay a quién reemplazar localmente
         return ocupados
 
-    def _elegir_marco(self, solicitante: str) -> tuple[Marco, Marco | None]:
+    def _elegir_marco(self, solicitante: str) -> tuple[Marco | None, Marco | None]:
+        """Devuelve (marco, víctima); (None, None) si todos están en tránsito o fijados."""
         libre = next((m for m in self.marcos if m.libre), None)
         if libre:
             return libre, None
         candidatos = self._candidatos(solicitante)
         if not candidatos:
-            raise RuntimeError("todos los marcos tienen una transferencia DMA en curso")
-        return (v := self.elegir_victima(self, candidatos)), v
+            return None, None
+        victima = self.elegir_victima(self, candidatos)
+        return victima, victima
 
     def _invalidar(self, marco: Marco) -> EntradaTP:
         dueño, pagina = marco.pid, marco.pagina
         entrada = self.tablas[dueño].pop(pagina)
-        if (dueño, pagina) in self.tlb:
-            self.tlb.remove((dueño, pagina))
+        for tlb in self.tlbs:
+            if (dueño, pagina) in tlb:
+                tlb.remove((dueño, pagina))
         marco.pid = marco.pagina = None
+        marco.fijado = False
         return entrada
 
     def _ocupar(self, marco: Marco, pid: str, pagina: int, en_transito: bool) -> None:
@@ -147,23 +170,58 @@ class GestorMemoria:
         if not self.sim.config.pagina_0_residente_al_admitir:
             return True
         marco, victima = self._elegir_marco(p.pid)
-        antes = str(marco)
+        if marco is None:
+            self.sim.bitacora.registrar(TipoPaso.MEM, "Gestor de memoria", str(self), str(self),
+                f"No hay ningún marco disponible para la página 0 de {p.pid}: se admite igual y la pedirá con un "
+                "fallo de página (paginación por demanda).")
+            return True
+        antes, desalojo = str(marco), ""
         if victima:
             self.reemplazos += 1
-            self._invalidar(marco)
+            etiqueta = victima.etiqueta
+            desalojo = f" Para eso se desaloja {etiqueta}"
+            if self._invalidar(marco).m:
+                self.escrituras_swap += 1
+                desalojo += ", que estaba modificada (M=1) y se escribe en swap"
+            desalojo += "."
         self._ocupar(marco, p.pid, 0, en_transito=False)
         self.sim.bitacora.registrar(TipoPaso.MEM, "Gestor de memoria", antes, str(marco),
             f"El cargador deja residente la página 0 (código inicial) de {p.pid} en el marco M{marco.id} "
-            f"(direcciones físicas 0x{marco.id * self.tam:X}–0x{(marco.id + 1) * self.tam - 1:X}).")
+            f"(direcciones físicas 0x{marco.id * self.tam:X}–0x{(marco.id + 1) * self.tam - 1:X}).{desalojo}")
         return True
 
-    def resolver_fallo(self, p: PCB, pagina: int) -> None:
-        """Rutina del fallo de página: validar → obtener marco → cargar (DMA) → reanudar (Semana 14)."""
+    def recargar(self, p: PCB) -> None:
+        """El proceso vuelve de swap: sus páginas se traerán por demanda, con fallos de página."""
+        self.sim.bitacora.registrar(TipoPaso.MEM, "Gestor de memoria", str(self), str(self),
+            f"{p.pid} vuelve de swap sin páginas residentes: las traerá por demanda, con fallos de página.")
+
+    def resolver_fallo(self, p: PCB, pagina: int) -> bool:
+        """Rutina del fallo de página: validar → obtener marco → cargar (DMA) → reanudar (Semana 14).
+
+        Devuelve False si no hay ningún marco disponible: el pedido queda en espera.
+        """
         self.fallos += 1
+        if not self.espera_marco and self._cargar_pagina(p, pagina):      # los que ya esperan van primero
+            return True
+        self.espera_marco.append((p, pagina))
+        self.sim.bitacora.registrar(TipoPaso.MEM, "Gestor de memoria", str(self), str(self),
+            f"Ningún marco se puede usar para {p.pid}.{pagina}: todos tienen un DMA en curso o están fijados para "
+            "un proceso que debe reintentar, o hay un pedido anterior en espera. El pedido queda pendiente.")
+        return False
+
+    def atender_espera_marcos(self) -> None:
+        """La ISR del timer reintenta, en orden, los fallos que esperan un marco."""
+        while self.espera_marco and self._cargar_pagina(*self.espera_marco[0]):
+            p, _ = self.espera_marco.pop(0)
+            p.espera_en = "página"
+
+    def _cargar_pagina(self, p: PCB, pagina: int) -> bool:
         mem_antes = str(self)
         usos = ", ".join(f"M{m.id}=" + ("en tránsito" if m.en_transito else f"t{m.ultimo_uso}")
                          for m in self.marcos if not m.del_so)
         marco, victima = self._elegir_marco(p.pid)
+        if marco is None:
+            return False
         extra, etiqueta = 0, None
         if victima:
             self.reemplazos += 1
@@ -189,12 +247,14 @@ class GestorMemoria:
         self.sim.bitacora.registrar(TipoPaso.MEM, "Gestor de memoria", antes, str(self),
             f"{libre}Se programa la transferencia DMA de {p.pid}.{pagina} hacia M{marco.id}; "
             f"terminará en t={fin} (IRQ14).")
+        return True
 
     def completar_carga(self, peticion: PeticionDisco) -> None:
         """Fin del DMA: la página queda presente en la tabla de páginas."""
         marco = self.marcos[peticion.marco]
         antes = str(marco)
         marco.en_transito = False
+        marco.fijado = self.sim.procesos.pcb(peticion.pid).fallos_seguidos >= MAX_FALLOS_SEGUIDOS
         marco.ultimo_uso = marco.cargado_en = self.sim.tick
         self.tablas.setdefault(peticion.pid, {})[peticion.pagina] = EntradaTP(marco.id, r=True)
         self.sim.bitacora.registrar(TipoPaso.MEM, "Gestor de memoria", antes, str(marco),
@@ -209,7 +269,19 @@ class GestorMemoria:
                 marco.ultimo_uso = -1
                 self.sim.bitacora.registrar(TipoPaso.MEM, "Gestor de memoria", antes, str(marco),
                     f"{p.pid} terminó: el SO libera los recursos asignados; M{marco.id} queda libre.")
-        self.tlb = [e for e in self.tlb if e[0] != p.pid]
+
+    def descargar(self, p: PCB) -> None:
+        """Mediano plazo: saca a swap todas las páginas del proceso."""
+        antes, modificadas, total = str(self), 0, 0
+        for marco in self.marcos:
+            if marco.pid == p.pid and not marco.en_transito:
+                total += 1
+                modificadas += self._invalidar(marco).m
+                marco.ultimo_uso = -1
+        self.escrituras_swap += modificadas
+        self.sim.bitacora.registrar(TipoPaso.MEM, "Gestor de memoria (swap out)", antes, str(self),
+            f"{p.pid} sale a swap: se liberan sus {total} marcos; {modificadas} páginas tenían M=1 y se escriben "
+            "en swap (las limpias solo se descartan).")
 
     # ---- vistas ------------------------------------------------------------
     def conjunto_trabajo(self, pid: str) -> list[int]:

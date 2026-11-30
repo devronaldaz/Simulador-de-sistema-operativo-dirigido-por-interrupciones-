@@ -12,8 +12,9 @@ class Disco:
         self.peticiones.append(peticion)
 
     def completadas(self, tick: int) -> list[PeticionDisco]:
-        """Peticiones que terminan en `tick`, en orden de llegada."""
-        return [p for p in self.peticiones if p.fin == tick]
+        """Peticiones terminadas cuya IRQ14 sigue pendiente (incluye las que esperan por la máscara)."""
+        return [p for p in self.peticiones if p.fin <= tick]
 
-    def retirar(self, tick: int) -> None:
-        self.peticiones = [p for p in self.peticiones if p.fin != tick]
+    def retirar(self) -> None:
+        """Quita las peticiones cuya IRQ14 ya se atendió; una enmascarada sigue pendiente."""
+        self.peticiones = [p for p in self.peticiones if not p.atendida]

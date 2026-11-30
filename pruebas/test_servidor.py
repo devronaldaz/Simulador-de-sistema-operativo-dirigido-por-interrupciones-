@@ -34,7 +34,7 @@ class TestServidor(unittest.TestCase):
     def test_opciones_listan_los_algoritmos(self):
         with urllib.request.urlopen(f"{self.url}/api/opciones") as r:
             datos = json.load(r)
-        self.assertEqual(set(datos["planificadores"]), {"FCFS", "SJF", "RR", "PRIORIDAD"})
+        self.assertEqual(set(datos["planificadores"]), {"FCFS", "LIFO", "SJF", "RR", "PRIORIDAD"})
         self.assertEqual(set(datos["reemplazo"]), {"FIFO", "LRU", "OPTIMO", "CLOCK"})
         self.assertIn("mejor", datos["ajuste"])
 

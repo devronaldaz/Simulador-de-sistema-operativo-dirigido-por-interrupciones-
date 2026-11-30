@@ -53,7 +53,8 @@ def opciones() -> dict[str, Any]:
 
 def escenarios() -> list[dict[str, Any]]:
     lista = []
-    for ruta in sorted(ESCENARIOS.glob("*.json")):
+    # E1, el ejemplo del informe, va primero: es el que abre el visor.
+    for ruta in sorted(ESCENARIOS.glob("*.json"), key=lambda r: (not r.name.startswith("e1_"), r.name)):
         try:
             datos = json.loads(ruta.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):

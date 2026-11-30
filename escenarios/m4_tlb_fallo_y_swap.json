@@ -1,0 +1,15 @@
+{
+  "nombre": "MMU: fallo de TLB sin fallo de página, y escritura a swap solo si M=1",
+  "config": {
+    "planificador": "FCFS",
+    "marcos": 3,
+    "reemplazo": "FIFO",
+    "tlb": 1,
+    "latencia_fallo": 2,
+    "latencia_swap": 3,
+    "pagina_0_residente_al_admitir": false
+  },
+  "procesos": [
+    {"pid": "P1", "llegada": 0, "guion": ["write:0", "cpu:1", "cpu:0", "cpu:1", "cpu:2", "cpu:3", "cpu:4", "exit:4"]}
+  ]
+}

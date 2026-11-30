@@ -1,0 +1,15 @@
+{
+  "nombre": "Mediano plazo contra la hiperpaginación (comparar --mediano-plazo off y on)",
+  "config": {
+    "planificador": "RR",
+    "quantum": 4,
+    "marcos": 3,
+    "reemplazo": "LRU",
+    "mediano_plazo": "on"
+  },
+  "procesos": [
+    {"pid": "P1", "llegada": 0, "guion": ["cpu:0", "cpu:1", "cpu:0", "cpu:1", "cpu:0", "cpu:1", "cpu:0", "cpu:1", "exit:0"]},
+    {"pid": "P2", "llegada": 0, "guion": ["cpu:0", "cpu:1", "cpu:0", "cpu:1", "cpu:0", "cpu:1", "cpu:0", "cpu:1", "exit:0"]},
+    {"pid": "P3", "llegada": 0, "guion": ["cpu:0", "cpu:1", "cpu:0", "cpu:1", "cpu:0", "cpu:1", "cpu:0", "cpu:1", "exit:0"]}
+  ]
+}

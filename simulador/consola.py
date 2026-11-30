@@ -36,10 +36,13 @@ def formatear_paso(e: EntradaBitacora, total: int) -> str:
     if e.transicion:
         tr = e.transicion
         lineas.append(f"  >> Transición {tr['id']}: {tr['de']} -> {tr['a']} ({tr['pid']})")
-    q = f" (quantum {v['quantum']})" if v["quantum"] else ""
+    cpus = " · ".join(f"{c['nombre']}={c['pid'] or 'libre'}" + (f" (quantum {c['quantum']})" if c["quantum"] else "")
+                      for c in v["cpus"])
     disco = ", ".join(f"{d['pid']} hasta t={d['fin']}" for d in v["disco"]) or "—"
     lineas += [
-        f"  CPU={v['cpu'] or 'libre'}{q} · Listos=[{', '.join(v['listos'])}] · Disco: {disco}",
+        f"  {cpus} · Listos=[{', '.join(v['listos'])}] · Disco: {disco}"
+        + (f" · Suspendidos=[{', '.join(v['suspendidos'])}]" if v["suspendidos"] else "")
+        + (f" · IMR={{{', '.join(v['imr'])}}}" if v["imr"] else ""),
         "  Memoria: " + _memoria(v),
         "  Estados: " + " · ".join(f"{pid} {est}" for pid, est in v["estados"].items()),
         f"  INT: {contadores_linea(v['contadores'])} | "
@@ -70,7 +73,11 @@ def formatear_resumen(r: dict[str, Any]) -> str:
              f"Cambios de contexto: {r['cambios_contexto']} · Expropiaciones: {r['expropiaciones']} por quantum + "
              f"{r['expropiaciones_por_llegada']} por llegada/prioridad · Fallos de página: {r['fallos_pagina']} · "
              f"Reemplazos: {r['reemplazos']} · Rechazados: {r['rechazados']}",
-             "Memoria: " + " · ".join(f"{k}={v}" for k, v in r["memoria"].items()), "",
+             "Memoria: " + " · ".join(f"{k}={v}" for k, v in r["memoria"].items()),
+             *([f"Mediano plazo: {r['suspensiones']} suspensiones · {r['reanudaciones']} reanudaciones"]
+               if r["suspensiones"] else []),
+             *([f"CPU: {r['cpus']} · Migraciones entre CPU: {r['migraciones']}"] if r["cpus"] > 1 else []),
+             *([] if r["completo"] else ["ATENCIÓN: se llegó a max_ticks sin que terminaran todos los procesos."]), "",
              "Interrupciones por proceso y tipo (R4):",
              f"  {'Proceso':<10}" + "".join(f"{t:>11}" for t in tipos) + f"{'Total':>8}"]
     for pid, c in r["por_proceso"].items():

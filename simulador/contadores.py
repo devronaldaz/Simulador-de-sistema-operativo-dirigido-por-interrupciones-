@@ -33,7 +33,7 @@ class ContadorInterrupciones:
     def total_de(self, pid: str) -> int:
         return sum(self.por_proceso[pid].values())
 
-    def verificar(self, pasos: list, ticks: int, periodo_timer: int) -> list[str]:
+    def verificar(self, pasos: list, ticks: int, periodo_timer: int, cpus: int = 1) -> list[str]:
         """Comprueba los invariantes I1, I2, I3, I5 e I6. Devuelve la lista de errores."""
         errores = []
         if self.total != sum(self.por_tipo.values()):
@@ -44,8 +44,8 @@ class ContadorInterrupciones:
         filas_int = sum(1 for p in pasos if p.tipo_paso == TipoPaso.INT)
         if filas_int != self.total:
             errores.append(f"I3: {filas_int} filas INT en la bitácora frente a {self.total} contadas")
-        if self.por_tipo[TipoInt.TIMER] != ticks // periodo_timer:
-            errores.append("I5: las IRQ0 no son ⌊ticks / período⌋")
+        if self.por_tipo[TipoInt.TIMER] != ticks // periodo_timer * cpus:
+            errores.append("I5: las IRQ0 no son ⌊ticks / período⌋ × CPU")
         if sum(self.timer_resultados.values()) != self.por_tipo[TipoInt.TIMER]:
             errores.append("I6: los resultados de la ISR del timer no suman las IRQ0")
         return errores
