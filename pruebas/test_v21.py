@@ -152,7 +152,7 @@ class Memoria(unittest.TestCase):
         self.assertEqual((r["reemplazos"], r["memoria"]["escrituras_swap"]), (2, 1))
 
     def test_belady_referencia_por_referencia(self):
-        """Semana 14, diap. 41: con 3 marcos hay 9 fallos y con 4 marcos hay 10 (F = fallo, A = acierto)."""
+        """Semana 14, diap. 40: con 3 marcos hay 9 fallos y con 4 marcos hay 10 (F = fallo, A = acierto)."""
         for marcos, esperado in ((3, "FFFFFFFAAFFA"), (4, "FFFFAAFFFFFF")):
             sim, _ = correr("s3b_cadena_clasica.json", reemplazo="FIFO", marcos=marcos)
             con_fallo = [p.vista["pcb"]["P"]["pc"] for p in sim.bitacora.pasos if p.int_tipo == "FALLO_PAG"]

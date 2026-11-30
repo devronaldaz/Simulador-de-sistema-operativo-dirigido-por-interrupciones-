@@ -8,7 +8,7 @@ Suspende (saca a swap) en dos casos:
   1. Admisión: hay procesos en NUEVO que no entran (memoria o grado de
      multiprogramación) y un proceso bloqueado en un read ocupa el lugar.
   2. Hiperpaginación: la demanda D = Σ|W(t, Δ)| supera los marcos. La solución
-     es reducir la multiprogramación (Semana 14, diap. 43).
+     es reducir la multiprogramación (Semana 14, diap. 42).
 
 Reanuda al suspendido más antiguo cuando vuelve a caber, o cuando no queda
 ningún proceso activo en memoria (así el sistema siempre avanza).

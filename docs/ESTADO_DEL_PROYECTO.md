@@ -27,7 +27,7 @@ Cómo usarlo: [GUIA_RAPIDA.md](GUIA_RAPIDA.md) y [MANUAL_DE_USO.md](MANUAL_DE_US
 
 | Tarea | Qué se hizo | Dónde verlo |
 |---|---|---|
-| A02 · Mediano plazo | Estados suspendidos, T10–T13, decisión con la demanda D = Σ\|W(t, Δ)\| (Semana 14, diap. 43) y con la cola de nuevos | `p10` (32 → 9 fallos), `p11` |
+| A02 · Mediano plazo | Estados suspendidos, T10–T13, decisión con la demanda D = Σ\|W(t, Δ)\| (Semana 14, diap. 44) y con la cola de nuevos | `p10` (32 → 9 fallos), `p11` |
 | A03 · LIFO | Nuevo algoritmo, combinable con prioridades | `p9_lifo.json` |
 | A04 · Visor | Porcentaje procesado y barra por CPU; pestaña *Historial* con tiempo final y cómo terminó cada proceso | Visor |
 | A05 · Interrupciones | Escenario con los 9 tipos, NMI anidada, IRQ14 enmascarada e interrupciones sin cambio de proceso | `i1_todas_las_interrupciones.json` |
@@ -64,7 +64,7 @@ Los 17 escenarios anteriores dan **exactamente la misma traza paso a paso** que 
 | SJF no expropiativo / expropiativo | Espera 4 / 3, con el Gantt de la diapositiva | ✅ |
 | FCFS frente a RR (10 × 100, q=1) | Retorno 550 y 995,5 | ✅ |
 | Reemplazo, cadena de la Semana 14 | FIFO 10, LRU 9, Óptimo 7, Clock 9 | ✅ |
-| Belady (Semana 14, diap. 41) | 3 marcos F F F F F F F A A F F A (9); 4 marcos F F F F A A F F F F F F (10) | ✅ referencia por referencia |
+| Belady (Semana 14, diap. 40) | 3 marcos F F F F F F F A A F F A (9); 4 marcos F F F F A A F F F F F F (10) | ✅ referencia por referencia |
 | MMU | VA 13 322 → PA 37 898; VA 21 005 → PA 49 677 | ✅ |
 | Base y límite | 4120 / 4999 / excepción; 5799; 9120 | ✅ |
 | Ajustes con 212 KiB | Primero H2, mejor H4, peor H2 | ✅ |
