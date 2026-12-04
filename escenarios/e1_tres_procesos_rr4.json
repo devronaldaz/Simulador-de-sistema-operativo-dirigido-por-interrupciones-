@@ -1,5 +1,5 @@
 {
-  "nombre": "E1 - tres procesos, Round Robin q=4, 3 marcos, LRU",
+  "nombre": "E1: las 6 transiciones, división entre cero y NMI",
   "config": {
     "planificador": "RR",
     "quantum": 4,

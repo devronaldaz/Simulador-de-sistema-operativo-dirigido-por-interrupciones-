@@ -1,11 +1,9 @@
 {
-  "nombre": "Los 9 tipos de interrupción: anidamiento, NMI con IF=0, IMR e interrupción sin cambio de proceso",
+  "nombre": "Los 8 tipos de interrupción: anidamiento, NMI con IF=0, IMR e interrupción sin cambio de proceso",
   "config": {
     "planificador": "RR",
     "quantum": 4,
     "marcos": 5,
-    "worst_time": 8,
-    "worst_time_modo": "truncar",
     "latencia_read": 3,
     "latencia_fallo": 3
   },

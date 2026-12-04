@@ -21,6 +21,10 @@ class TransicionInvalida(RuntimeError):
     """Se intentó un cambio de estado que no está en el mapa de estados."""
 
 
+def en_ticks(n: int) -> str:
+    return f"{n} tick" if n == 1 else f"{n} ticks"
+
+
 def cola(procesos) -> str:
     return "[" + ", ".join(p.pid for p in procesos) + "]"
 
@@ -36,8 +40,7 @@ class GestorProcesos:
         self.cola_disco: list[PCB] = []     # cola de espera del disco
         self.cola_nuevos: list[PCB] = []    # esperan admisión del planificador de largo plazo
         self.suspendidos: list[PCB] = []    # fuera de memoria (planificador de mediano plazo)
-        self.momento = "4 · se crean los procesos iniciales"   # momento de planificación (Sesión 6, diap. 9)
-        self.rechazados = 0
+        self.momentos: list[dict] = []      # momentos de planificación de este tick (diap. 9)
 
     # ---- consultas ----------------------------------------------------------
     pids = staticmethod(cola)
@@ -68,8 +71,24 @@ class GestorProcesos:
             if p.estado in p.tiempo_en_estado:
                 p.tiempo_en_estado[p.estado] += 1
 
+    # ---- momentos de planificación (Sesión 6 – Planificación, diap. 9) ----------
+    def anotar_momento(self, numero: int, texto: str) -> None:
+        """`numero` va de 1 a 5, como en la diapositiva; 0 si lo causa el mediano plazo."""
+        self.momentos.append({"n": numero, "texto": texto})
+
+    def momentos_texto(self) -> str:
+        lista = "; ".join((f"{m['n']} · " if m["n"] else "(mediano plazo) ") + m["texto"] for m in self.momentos)
+        return f"Momento{'s' if len(self.momentos) > 1 else ''} de planificación {lista}"
+
+    @staticmethod
+    def _anotar_salida(cpu: "CPU", p: PCB, destino: Estado) -> None:
+        """Guarda quién dejó la CPU. Si finalizó, no tiene un contexto que deba reanudarse."""
+        cpu.salida = {"pid": p.pid, "pc": p.pc, "estado": destino.value,
+                      "guarda": destino in (Estado.LISTO, Estado.BLOQUEADO)}
+
     # ---- transiciones ----------------------------------------------------------
-    def _transicion(self, p: PCB, destino: Estado, componente: str, causa: str, antes: str, despues: str) -> None:
+    def _transicion(self, p: PCB, destino: Estado, componente: str, causa: str, antes: str, despues: str,
+                    detalle: dict | None = None) -> None:
         clave = (p.estado, destino)
         if clave not in TRANSICIONES:
             raise TransicionInvalida(f"{p.pid}: {p.estado.value} → {destino.value} no existe en el mapa de estados")
@@ -78,27 +97,14 @@ class GestorProcesos:
         ident, rotulo = TRANSICIONES[clave]
         self.sim.bitacora.registrar(
             TipoPaso.TRANS, componente, f"{p.pid}: {origen.value} · {antes}", f"{p.pid}: {destino.value} · {despues}",
-            causa, transicion={"pid": p.pid, "de": origen.value, "a": destino.value, "id": ident, "rotulo": rotulo})
+            causa, transicion={"pid": p.pid, "de": origen.value, "a": destino.value, "id": ident, "rotulo": rotulo},
+            detalle=detalle)
         self.verificar_invariantes()
 
     # ---- planificador de largo plazo (admisión) -------------------------------
     def solicitar_admision(self, p: PCB) -> None:
-        """Lo llama la ISR de spawn: decide si el proceso entra, espera o se rechaza."""
+        """Lo llama la ISR de spawn: decide si el proceso entra o espera."""
         cfg = self.sim.config
-        if cfg.worst_time and cfg.worst_time_modo == "rechazar" and p.burst_total > cfg.worst_time:
-            self.rechazados += 1
-            p.fin, p.motivo_fin = self.sim.tick, "Rechazado en la admisión: no llegó a ejecutar."
-            self._transicion(p, Estado.TERMINADO, "Planificador de largo plazo",
-                             f"Rechazado: su ráfaga ({p.burst_total}) supera el worst time ({cfg.worst_time}); "
-                             "no se admite al sistema.", "pide admisión", "no admitido")
-            return
-        if not self.sim.memoria.podria_caber(p):
-            self.rechazados += 1
-            p.fin, p.motivo_fin = self.sim.tick, "Rechazado en la admisión: no llegó a ejecutar."
-            self._transicion(p, Estado.TERMINADO, "Planificador de largo plazo",
-                             f"Rechazado: {p.pid} necesita más memoria que toda la disponible para procesos, así que "
-                             "nunca podría cargarse.", "pide admisión", "no admitido")
-            return
         if not self.hay_cupo():
             self.cola_nuevos.append(p)
             self.sim.bitacora.registrar(TipoPaso.PLAN, "Planificador de largo plazo",
@@ -106,9 +112,7 @@ class GestorProcesos:
                 f"Grado de multiprogramación {cfg.grado_multiprogramacion} alcanzado: {p.pid} no se admite todavía; "
                 "entrará cuando termine otro proceso.")
             return
-        if not self.sim.memoria.admitir(p):
-            self.cola_nuevos.append(p)
-            return
+        self.sim.memoria.admitir(p)
         self.admitir(p)
 
     def admitir_pendientes(self) -> None:
@@ -118,36 +122,36 @@ class GestorProcesos:
             if not self.hay_cupo():
                 return
             p = self.cola_nuevos[0]
-            if not self.sim.memoria.admitir(p):
-                return
+            self.sim.memoria.admitir(p)
             self.cola_nuevos.pop(0)
             self.sim.bitacora.registrar(TipoPaso.PLAN, "Planificador de largo plazo",
                 f"cola de nuevos {cola([p] + self.cola_nuevos)}", f"admite a {p.pid}",
-                f"Se liberó lugar (grado de multiprogramación o memoria): el planificador de largo plazo admite a {p.pid}.")
+                f"Se liberó un lugar (grado de multiprogramación): el planificador de largo plazo admite a {p.pid}.")
             self.admitir(p)
 
     def admitir(self, p: PCB) -> None:                                   # T1
         antes = cola(self.listos)
         self.listos.append(p)
-        self.momento = f"4 · se creó {p.pid}"
+        self.anotar_momento(4, f"se creó {p.pid}")
         self._transicion(p, Estado.LISTO, "Gestor de procesos",
                          f"Admisión: el SO creó el PCB de {p.pid} y completó su preparación; "
                          "entra al final de la cola de listos.",
                          f"en creación · cola listos {antes}", f"cola listos {cola(self.listos)}")
 
     # ---- corto plazo -----------------------------------------------------------
-    def poner_en_cpu(self, p: PCB, cola_antes: str, causa: str) -> None:  # T2
+    def poner_en_cpu(self, p: PCB, cola_antes: str, causa: str, detalle: dict | None = None) -> None:  # T2
         cpu = self.sim.cpu
         cpu.actual = p
         self._transicion(p, Estado.EJECUTANDO, "Despachador (cambio de contexto)", causa,
-                         f"cola listos {cola_antes}", f"{cpu.nombre}={p.pid} · cola listos {cola(self.listos)}")
+                         f"cola listos {cola_antes}", f"{cpu.nombre}={p.pid} · cola listos {cola(self.listos)}", detalle)
 
     def expropiar(self, p: PCB, causa: str, componente: str | None = None) -> None:   # T3
         antes = cola(self.listos)
         cpu = self.cpu_de(p)
         self.listos.append(p)
         cpu.actual = None
-        self.momento = f"2 · {p.pid} pasó de ejecutando a listo"
+        self._anotar_salida(cpu, p, Estado.LISTO)
+        self.anotar_momento(2, f"{p.pid} pasó de ejecutando a listo")
         self._transicion(p, Estado.LISTO, componente or f"Planificador {self.sim.planificador.nombre} (cambio de contexto)",
                          causa, f"{cpu.nombre}={p.pid} · cola listos {antes}",
                          f"{cpu.nombre} libre · cola listos {cola(self.listos)}")
@@ -159,11 +163,12 @@ class GestorProcesos:
         p.espera_en = espera
         cpu = self.cpu_de(p)
         cpu.actual = None
-        self.momento = f"1 · {p.pid} se bloqueó"
+        self._anotar_salida(cpu, p, Estado.BLOQUEADO)
+        self.anotar_momento(1, f"{p.pid} se bloqueó")
         self._transicion(p, Estado.BLOQUEADO, "Gestor de procesos", causa,
                          f"{cpu.nombre}={p.pid} · cola disco {antes}", f"{cpu.nombre} libre · cola disco {cola(self.cola_disco)}")
 
-    def desbloquear(self, p: PCB, causa: str) -> None:                   # T5 (o T12 si está suspendido)
+    def desbloquear(self, p: PCB, causa: str) -> None:                   # T5 (o T11 si está suspendido)
         if p.estado == Estado.SUSPENDIDO_BLOQUEADO:
             p.espera_en = None
             self._transicion(p, Estado.SUSPENDIDO_LISTO, "Gestor de procesos", causa,
@@ -173,13 +178,13 @@ class GestorProcesos:
         self.cola_disco.remove(p)
         p.espera_en = None
         self.listos.append(p)
-        self.momento = f"3 · {p.pid} pasó de bloqueado a listo por fin de E/S"
+        self.anotar_momento(3, f"{p.pid} pasó de bloqueado a listo por fin de E/S")
         self._transicion(p, Estado.LISTO, "Gestor de procesos", causa,
                          f"cola disco {antes_d} · cola listos {antes_l}",
                          f"cola disco {cola(self.cola_disco)} · cola listos {cola(self.listos)}")
 
     # ---- mediano plazo: suspender y reanudar ------------------------------------
-    def suspender(self, p: PCB, causa: str) -> None:                     # T10 y T11
+    def suspender(self, p: PCB, causa: str) -> None:                     # T9 y T10
         self.suspendidos.append(p)
         if p.estado == Estado.LISTO:
             antes = cola(self.listos)
@@ -192,11 +197,11 @@ class GestorProcesos:
             self._transicion(p, Estado.SUSPENDIDO_BLOQUEADO, "Gestor de procesos", causa,
                              f"cola disco {antes}", f"cola disco {cola(self.cola_disco)} · suspendidos {cola(self.suspendidos)}")
 
-    def reanudar(self, p: PCB) -> None:                                  # T13
+    def reanudar(self, p: PCB) -> None:                                  # T12
         antes = cola(self.suspendidos)
         self.suspendidos.remove(p)
         self.listos.append(p)
-        self.momento = f"(mediano plazo) {p.pid} volvió de swap a listo"
+        self.anotar_momento(0, f"{p.pid} volvió de swap a listo")
         self._transicion(p, Estado.LISTO, "Gestor de procesos",
                          f"Mediano plazo: {p.pid} ya está otra vez en memoria; entra al final de la cola de listos "
                          f"y seguirá desde PC={p.pc}.",
@@ -207,8 +212,10 @@ class GestorProcesos:
         p.fin, p.motivo_fin = self.sim.tick, causa
         cpu = self.cpu_de(p)
         cpu.actual = None
-        self.momento = f"5 · {p.pid} finalizó"
-        if self.sim.config.politica_zombie == "inmediata":
+        inmediata = self.sim.config.politica_zombie == "inmediata"
+        self._anotar_salida(cpu, p, Estado.TERMINADO if inmediata else Estado.ZOMBIE)
+        self.anotar_momento(5, f"{p.pid} finalizó")
+        if inmediata:
             self._transicion(p, Estado.TERMINADO, "Gestor de procesos", causa, f"{cpu.nombre}={p.pid}", f"{cpu.nombre} libre")
             self.sim.memoria.liberar(p)
             self.admitir_pendientes()
@@ -216,13 +223,13 @@ class GestorProcesos:
             p.zombie_desde = self.sim.tick
             self._transicion(p, Estado.ZOMBIE, "Gestor de procesos",
                              f"{causa} Pasa a ZOMBIE: deja de competir por la CPU pero conserva su PCB y su memoria "
-                             f"hasta que init recoja su estado de salida (en {self.sim.config.recolector_ticks} ticks).",
+                             f"hasta que init recoja su estado de salida (en {en_ticks(self.sim.config.recolector_ticks)}).",
                              f"{cpu.nombre}={p.pid}", f"{cpu.nombre} libre · recursos retenidos")
 
     def recolectar(self, p: PCB) -> None:                                # T8
         self._transicion(p, Estado.TERMINADO, "Recolector (init)",
                          f"init recoge el estado de salida de {p.pid} (equivale a wait) tras "
-                         f"{self.sim.tick - p.zombie_desde} ticks como zombie: ahora sí se liberan su PCB y su memoria.",
+                         f"{en_ticks(self.sim.tick - p.zombie_desde)} como zombie: ahora sí se liberan su PCB y su memoria.",
                          "recursos retenidos", "recursos liberados")
         self.sim.memoria.liberar(p)
         self.admitir_pendientes()

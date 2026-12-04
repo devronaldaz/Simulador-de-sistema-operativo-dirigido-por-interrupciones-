@@ -1,5 +1,5 @@
 {
-  "nombre": "SJF de la diapositiva (no expropiativo: espera 4 · con --expropiativo si: espera 3)",
+  "nombre": "SJF: atiende la ráfaga más corta",
   "config": {
     "planificador": "SJF",
     "marcos": 4

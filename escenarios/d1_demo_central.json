@@ -1,0 +1,16 @@
+{
+  "nombre": "Demo central: procesos, interrupciones y MMU",
+  "config": {
+    "planificador": "RR",
+    "quantum": 3,
+    "politica_zombie": "recolector",
+    "recolector_ticks": 1,
+    "marcos": 6,
+    "marcos_so": 2
+  },
+  "procesos": [
+    {"pid": "P1", "llegada": 0, "guion": ["cpu:0", "cpu:@66", "cpu:@4660", "cpu:@4664", "cpu:@70", "exit:0"]},
+    {"pid": "P2", "llegada": 0, "guion": ["cpu:@16", "read:0", "cpu:@291", "exit:0"]},
+    {"pid": "P3", "llegada": 1, "guion": ["cpu:0", "cpu:@4", "cpu:@8", "cpu:@12", "exit:0"]}
+  ]
+}

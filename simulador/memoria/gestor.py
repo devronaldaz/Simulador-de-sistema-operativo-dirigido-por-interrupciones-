@@ -50,6 +50,7 @@ class GestorMemoria:
         self.espera_marco: list[tuple[PCB, int]] = []        # fallos que esperan a que haya un marco disponible
         self.referencias: dict[str, list[int]] = {}          # historial de páginas por proceso (conjunto de trabajo)
         self.ultima_traduccion = ""
+        self.traduccion: dict | None = None                  # la misma traducción, por partes (para el visor)
         self.fallos = self.reemplazos = self.escrituras_swap = self.accesos = 0
         self.tlb_aciertos = self.tlb_fallos = self.tlb_vaciados = 0
 
@@ -61,12 +62,6 @@ class GestorMemoria:
     def tlb(self) -> list[tuple[str, int]]:
         """TLB de la CPU en turno."""
         return self.tlbs[self.sim.cpu.id]
-
-    def podria_caber(self, p: PCB) -> bool:
-        return True            # paginación por demanda: siempre puede empezar
-
-    def cabe(self, p: PCB, sin: PCB | None = None) -> bool:
-        return True
 
     def residente(self, pid: str, pagina: int) -> bool:
         return pagina in self.tablas.get(pid, {})
@@ -80,9 +75,14 @@ class GestorMemoria:
         d = ins.desplazamiento or 0
         va = ins.pagina * self.tam + d
         n = self.paginas_de(p)
+        self.traduccion = {"pid": p.pid, "instruccion": str(ins), "tick": self.sim.tick, "va": va,
+                           "pagina": ins.pagina, "desplazamiento": d, "marco": None, "pa": None, "tlb": None,
+                           "resultado": "fallo", "reintento": p.reintento_desde is not None}
         if n is not None and ins.pagina >= n:
-            return Acceso(False, f"MMU: VA={va} → p={ins.pagina} fuera del espacio de {p.pid} "
-                                 f"({n} páginas) → violación de protección", TipoInt.PROTECCION)
+            self.traduccion["resultado"] = "proteccion"
+            self.ultima_traduccion = (f"MMU: VA={va} → p={ins.pagina} fuera del espacio de {p.pid} "
+                                      f"({n} páginas) → violación de protección")
+            return Acceso(False, self.ultima_traduccion, TipoInt.PROTECCION)
         self.accesos += 1
         self.referencias.setdefault(p.pid, []).append(ins.pagina)
         tlb = ""
@@ -93,9 +93,11 @@ class GestorMemoria:
                 self.tlb.remove(clave)
                 self.tlb.append(clave)
                 tlb = "TLB: acierto · "
+                self.traduccion["tlb"] = "acierto"
             else:
                 self.tlb_fallos += 1
                 tlb = "TLB: fallo → tabla de páginas · "
+                self.traduccion["tlb"] = "fallo"
         if not self.residente(p.pid, ins.pagina):
             texto = (f"MMU: VA={va} → p={ins.pagina}, d={d} · {tlb}PTE de la página {ins.pagina}: "
                      "presente=0 → fallo de página")
@@ -113,6 +115,7 @@ class GestorMemoria:
         marco.ultimo_uso = self.sim.tick
         marco.fijado = False            # la instrucción que falló ya se reintentó
         _, _, pa = traducir_paginada(va, self.tam, marco.id)
+        self.traduccion.update(marco=marco.id, pa=pa, resultado="ok")
         texto = (f"MMU: VA={va} → p={ins.pagina}, d={d} · {tlb}marco {marco.id} → PA={pa} (0x{pa:X})"
                  + (" · escritura: M=1" if escritura else ""))
         self.ultima_traduccion = texto
@@ -164,17 +167,17 @@ class GestorMemoria:
         orden = [m.id for m in self.marcos if not m.del_so]
         self.manecilla = orden[(orden.index(marco.id) + 1) % len(orden)]
 
-    def admitir(self, p: PCB) -> bool:
+    def admitir(self, p: PCB) -> None:
         """El cargador deja residente la página 0 al admitir el proceso (si está configurado)."""
         self.tablas.setdefault(p.pid, {})
         if not self.sim.config.pagina_0_residente_al_admitir:
-            return True
+            return
         marco, victima = self._elegir_marco(p.pid)
         if marco is None:
             self.sim.bitacora.registrar(TipoPaso.MEM, "Gestor de memoria", str(self), str(self),
                 f"No hay ningún marco disponible para la página 0 de {p.pid}: se admite igual y la pedirá con un "
                 "fallo de página (paginación por demanda).")
-            return True
+            return
         antes, desalojo = str(marco), ""
         if victima:
             self.reemplazos += 1
@@ -188,7 +191,6 @@ class GestorMemoria:
         self.sim.bitacora.registrar(TipoPaso.MEM, "Gestor de memoria", antes, str(marco),
             f"El cargador deja residente la página 0 (código inicial) de {p.pid} en el marco M{marco.id} "
             f"(direcciones físicas 0x{marco.id * self.tam:X}–0x{(marco.id + 1) * self.tam - 1:X}).{desalojo}")
-        return True
 
     def recargar(self, p: PCB) -> None:
         """El proceso vuelve de swap: sus páginas se traerán por demanda, con fallos de página."""
@@ -246,7 +248,8 @@ class GestorMemoria:
         libre = "" if victima else f"Hay un marco libre (M{marco.id}): no hace falta reemplazar. "
         self.sim.bitacora.registrar(TipoPaso.MEM, "Gestor de memoria", antes, str(self),
             f"{libre}Se programa la transferencia DMA de {p.pid}.{pagina} hacia M{marco.id}; "
-            f"terminará en t={fin} (IRQ14).")
+            f"terminará en t={fin} (IRQ14).",
+            detalle={"fallo": {"pid": p.pid, "pagina": pagina, "etapa": "marco"}})
         return True
 
     def completar_carga(self, peticion: PeticionDisco) -> None:
@@ -258,7 +261,8 @@ class GestorMemoria:
         marco.ultimo_uso = marco.cargado_en = self.sim.tick
         self.tablas.setdefault(peticion.pid, {})[peticion.pagina] = EntradaTP(marco.id, r=True)
         self.sim.bitacora.registrar(TipoPaso.MEM, "Gestor de memoria", antes, str(marco),
-            f"La página {marco.etiqueta} queda residente; la tabla de páginas de {peticion.pid} marca presente=1.")
+            f"La página {marco.etiqueta} queda residente; la tabla de páginas de {peticion.pid} marca presente=1.",
+            detalle={"fallo": {"pid": peticion.pid, "pagina": peticion.pagina, "etapa": "tabla"}})
 
     def liberar(self, p: PCB) -> None:
         """El proceso terminó: el SO libera sus marcos."""
@@ -289,13 +293,16 @@ class GestorMemoria:
         return sorted(set(self.referencias.get(pid, [])[-self.sim.config.ws_delta:]))
 
     def filas(self) -> list[dict]:
-        """Mapa por frames: N.º, registro inicial y final (hex), proceso o SO, página, estado del frame y del proceso."""
+        """Mapa por frames: N.º, registro inicial y final (hex), proceso, página, estado del frame y del proceso.
+
+        Si no hay proceso dice SO: Ocupado si es un marco reservado, Libre si está vacío.
+        """
         filas = []
         for m in self.marcos:
             dueño = self.sim.procesos.pcb(m.pid) if m.pid else None
             filas.append({
                 "n": m.id, "inicio": f"0x{m.id * self.tam:X}", "fin": f"0x{(m.id + 1) * self.tam - 1:X}",
-                "proceso": "SO" if m.del_so else (m.pid or ""), "pagina": m.pagina,
+                "proceso": m.pid or "SO", "pagina": m.pagina,
                 "estado": "Ocupado" if (m.del_so or m.pid) and not m.en_transito else
                           ("Cargando" if m.en_transito else "Libre"),
                 "estado_proceso": dueño.estado.value if dueño else ("—" if not m.del_so else "Kernel"),

@@ -25,9 +25,11 @@ def celda(texto) -> str:
 def exportar(escenario: Path, destino: Path, **opciones) -> None:
     sim = Simulador(cargar_escenario(escenario, **opciones)).ejecutar()
     r = resumen(sim)
+    absoluta = escenario.resolve()
+    ruta = absoluta.relative_to(RAIZ).as_posix() if absoluta.is_relative_to(RAIZ) else escenario.name
     tipos = [t.value for t in TipoInt]
     L = [f"# Traza del escenario: {sim.escenario.nombre}", "",
-         f"Generada con `python docs/herramientas/exportar_traza.py` a partir de `escenarios/{escenario.name}`. "
+         f"Generada con `python docs/herramientas/exportar_traza.py` a partir de `{ruta}`. "
          "Cada fila es un paso atómico de la bitácora (opción A): estado antes, estado después y causa.", "",
          "## Resumen", "",
          f"- Planificador: **{r['planificador']}** · ticks: **{r['ticks']}** · pasos: **{r['pasos']}** "

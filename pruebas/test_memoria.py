@@ -1,7 +1,6 @@
-"""Gestión de memoria: MMU, reemplazo, TLB y memoria contigua (plan v2, secciones 6.2, 6.3 y 7)."""
+"""Gestión de memoria: MMU, reemplazo y TLB."""
 import unittest
 
-from simulador.memoria.contigua import ErrorProteccion, ajustar, traducir_base_limite
 from simulador.memoria.gestor import conjunto_de_trabajo, eat_fallos, eat_tlb, traducir_paginada
 from utilidades import correr
 
@@ -11,22 +10,6 @@ class FormulasDeLaSemana14(unittest.TestCase):
         self.assertEqual(traducir_paginada(13322, 4096, 9), (3, 1034, 37898))
         self.assertEqual(traducir_paginada(21005, 4096, 12), (5, 525, 49677))
         self.assertEqual(divmod(9000, 4096), (2, 808))
-
-    def test_base_y_limite(self):
-        self.assertEqual(traducir_base_limite(4000, 1000, 120), 4120)
-        self.assertEqual(traducir_base_limite(4000, 1000, 999), 4999)
-        self.assertEqual(traducir_base_limite(5000, 800, 799), 5799)
-        self.assertEqual(traducir_base_limite(9000, 800, 120), 9120)
-        for base, limite, d in ((4000, 1000, 1000), (5000, 800, 800), (9000, 800, 800)):
-            with self.assertRaises(ErrorProteccion):
-                traducir_base_limite(base, limite, d)
-
-    def test_politicas_de_ajuste(self):
-        huecos = [100, 500, 200, 300]
-        self.assertEqual(ajustar(huecos, 212, "primer"), 1)    # H2, sobran 288
-        self.assertEqual(ajustar(huecos, 212, "mejor"), 3)     # H4, sobran 88
-        self.assertEqual(ajustar(huecos, 212, "peor"), 1)      # H2, sobran 288
-        self.assertIsNone(ajustar(huecos, 600, "primer"))
 
     def test_eat_y_conjunto_de_trabajo(self):
         self.assertAlmostEqual(eat_fallos(0.00001, 100, 10_000_000), 200, delta=0.01)
@@ -55,6 +38,19 @@ class MMUPaginada(unittest.TestCase):
         self.assertEqual([f["proceso"] for f in mapa[:2]], ["SO", "SO"])          # marcos del SO
         self.assertEqual((mapa[3]["inicio"], mapa[3]["fin"]), ("0x3000", "0x3FFF"))  # 12 288 a 16 383
 
+    def test_si_no_hay_proceso_dice_so(self):
+        """Los frames vacíos dicen SO y Libre; los reservados, SO y Ocupado."""
+        for nombre in ("d1_demo_central.json", "m3_tlb_bits_local.json"):
+            sim, _ = correr(nombre)
+            reservados = sim.config.marcos_so
+            for paso in sim.bitacora.pasos:
+                for f in paso.vista["mapa"]:
+                    if f["n"] < reservados:
+                        self.assertEqual((f["proceso"], f["estado"]), ("SO", "Ocupado"))
+                    else:
+                        self.assertEqual(f["proceso"] == "SO", f["estado"] == "Libre", f"{nombre}, paso {paso.paso}, frame {f['n']}")
+            self.assertEqual({(f["proceso"], f["estado"]) for f in sim.bitacora.pasos[-1].vista["mapa"][reservados:]}, {("SO", "Libre")})
+
     def test_fallo_de_tlb_no_es_fallo_de_pagina(self):
         m = self.res["memoria"]
         self.assertGreater(m["tlb_fallos"], m["fallos"])
@@ -73,17 +69,6 @@ class MMUPaginada(unittest.TestCase):
     def test_traduccion_visible_en_cada_acceso(self):
         ejecuciones = [p for p in self.sim.bitacora.pasos if p.tipo_paso.value == "EXEC"]
         self.assertTrue(all("MMU: VA=" in p.causa and "PA=" in p.causa for p in ejecuciones))
-
-
-class MemoriaContigua(unittest.TestCase):
-    def test_como_el_ejemplo_del_profesor(self):
-        sim, r = correr("m2_memoria_contigua.json")
-        causas = [p.causa for p in sim.bitacora.pasos]
-        self.assertTrue(any("No hay memoria suficiente para P4" in c for c in causas))
-        self.assertEqual(r["por_tipo"]["PROTECCION"], 1)                          # P6 accede fuera de su límite
-        self.assertEqual(sim.bitacora.pasos[0].vista["mapa"][0]["proceso"], "SO")
-        self.assertTrue(all(m["fin"] is not None for m in r["metricas"]))       # todos terminan
-        self.assertEqual(r["invariantes"], ["OK"])
 
 
 if __name__ == "__main__":

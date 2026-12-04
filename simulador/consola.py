@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
 ANCHO = 88
 ABREV = {"TIMER": "T", "ES_DMA": "E", "SYSCALL": "S", "FALLO_PAG": "F", "EXCEPCION": "X", "NMI": "N",
-         "WORST_TIME": "W", "SENAL": "K", "PROTECCION": "P"}
+         "SENAL": "K", "PROTECCION": "P"}
 AYUDA = "[Enter] paso · t tick · c contadores · q colas · m memoria · g N ir al paso · a auto · x salir"
 
 
@@ -54,7 +54,7 @@ def formatear_paso(e: EntradaBitacora, total: int) -> str:
 def _memoria(v: dict) -> str:
     partes = []
     for f in v["mapa"]:
-        quien = f["proceso"] or "libre"
+        quien = f["proceso"] + ("(libre)" if f["estado"] == "Libre" else "")
         if f.get("pagina") is not None:
             quien += f".{f['pagina']}"
         if f["estado"] == "Cargando":
@@ -72,7 +72,7 @@ def formatear_resumen(r: dict[str, Any]) -> str:
              f"Interrupciones: {r['interrupciones']}",
              f"Cambios de contexto: {r['cambios_contexto']} · Expropiaciones: {r['expropiaciones']} por quantum + "
              f"{r['expropiaciones_por_llegada']} por llegada/prioridad · Fallos de página: {r['fallos_pagina']} · "
-             f"Reemplazos: {r['reemplazos']} · Rechazados: {r['rechazados']}",
+             f"Reemplazos: {r['reemplazos']}",
              "Memoria: " + " · ".join(f"{k}={v}" for k, v in r["memoria"].items()),
              *([f"Mediano plazo: {r['suspensiones']} suspensiones · {r['reanudaciones']} reanudaciones"]
                if r["suspensiones"] else []),
@@ -91,8 +91,7 @@ def formatear_resumen(r: dict[str, Any]) -> str:
               f"{'Prioridad':>11}  Clase"]
     for m in r["metricas"]:
         filas.append(f"  {m['pid']:<8}{m['llegada']:>8}{str(m['fin']):>6}{str(m['retorno']):>9}"
-                     f"{m['espera']:>8}{str(m['respuesta']):>11}{m['prioridad_final']:>11}  {m['clase']}"
-                     + ("  (rechazado)" if m["rechazado"] else ""))
+                     f"{m['espera']:>8}{str(m['respuesta']):>11}{m['prioridad_final']:>11}  {m['clase']}")
     p = r["promedios"]
     filas += [f"  Promedios: espera {p['espera']} · retorno {p['retorno']} · respuesta {p['respuesta']}",
               f"  Uso de CPU: {r['uso_cpu']} % · Rendimiento: {r['throughput']} procesos/tick",
@@ -114,8 +113,7 @@ def recorrer(sim: "Simulador", modo: str, velocidad: float = 0.0, resumen_final:
     print(f"Escenario: {sim.escenario.nombre}")
     cfg = sim.config
     quantum = f" (quantum {sim.planificador.quantum})" if sim.planificador.quantum else ""
-    memoria = (f"MMU paginada · {cfg.marcos} marcos {cfg.reemplazo} {cfg.alcance}" if cfg.mmu == "paginada"
-               else f"MMU contigua · {cfg.ajuste} ajuste")
+    memoria = f"MMU paginada · {cfg.marcos} marcos {cfg.reemplazo} {cfg.alcance}"
     print(f"Planificador {sim.planificador.nombre}{quantum} · {memoria} · timer cada {cfg.periodo_timer} tick(s)")
     if modo == "resumen":
         print(formatear_resumen(resumen_final))
@@ -159,7 +157,7 @@ def recorrer(sim: "Simulador", modo: str, velocidad: float = 0.0, resumen_final:
                 print(_colas(e))
             elif orden == "m":
                 for f in e.vista["mapa"]:
-                    print(f"  {f['n']:>3}  {f['inicio']:>10}–{f['fin']:<10} {f['proceso'] or '—':<5} "
+                    print(f"  {f['n']:>3}  {f['inicio']:>10}–{f['fin']:<10} {f['proceso']:<5} "
                           f"pág={f['pagina'] if f['pagina'] is not None else '—'}  {f['estado']:<9} {f['estado_proceso']}")
             elif orden.startswith("g"):
                 try:

@@ -43,13 +43,19 @@ La terminal muestra `Visor en http://localhost:8766  (Ctrl+C para detener)` y se
 **Pantalla 1 · Configuración**
 
 1. **Procesos a simular:** elija un escenario de ejemplo. Sus procesos aparecen en la tabla; *+ Añadir proceso* agrega filas, la ✕ quita una y *Restablecer* vuelve a cargar el escenario. Un proceso **Predefinido** repite la secuencia exacta del ejemplo; para cambiar su burst o su E/S, pulse *Editar* (deja de usar esa secuencia).
-2. **Gestión de procesos:** elija FCFS, LIFO, SJF, Round Robin o Prioridades, y ajuste las casillas que aparecen: solo se muestran las que influyen en el algoritmo elegido. En *Opciones avanzadas* están el periodo del timer, el planificador de mediano plazo, el número de CPU, el grado de multiprogramación, el worst time y el zombie.
-3. **Gestión de memoria:** paginación (reemplazo FIFO, LRU, Óptimo o Clock) o contigua (primer, mejor, peor o siguiente ajuste).
-4. Pulse **Iniciar simulación** en la barra de abajo, que resume lo elegido.
+2. **Planificación:** elija FCFS, LIFO, SJF, Round Robin o Prioridades. Solo aparecen las casillas que influyen en el algoritmo elegido; LIFO no tiene ninguna. Debajo se configuran el largo plazo (máximo de procesos), el mediano plazo y si los procesos pasan por ZOMBIE al terminar.
+3. **MMU y memoria paginada:** elija el tamaño de página (potencia de 2), los marcos para procesos y los marcos del SO.
+4. **Ampliación (opcional):** ábrala para usar el periodo del timer, el reemplazo de páginas o la TLB.
+5. Pulse **Iniciar simulación** en la barra de abajo, que resume lo elegido.
 
 **Pantalla 2 · Simulación**
 
-Arriba quedan siempre los algoritmos en uso, los controles y el paso actual con su porqué. Abajo, las pestañas *Procesos* (con el porcentaje procesado de cada proceso en CPU), *Línea de tiempo*, *PCB*, *Historial* (procesos finalizados), *Memoria*, *Interrupciones y métricas* y *Bitácora*.
+Arriba quedan siempre los algoritmos en uso, los controles y el paso actual con su porqué. Abajo están las pestañas:
+
+- **Principales:** *Procesos* (estados, memoria por frames y colas), *Scheduler y dispatcher*, *Interrupciones* y *MMU*.
+- **Detalles:** *Línea de tiempo*, *PCB*, *Historial y métricas* y *Bitácora*.
+
+La lista tiene **9 escenarios**: la demo central, uno por cada algoritmo, la guía del profesor para la MMU, ZOMBIE con señal kill, y E1, que incluye la división entre cero. **Empezar desde cero** deja un proceso y 6 marcos para llenar las casillas a mano. Los valores para practicar cada caso están en la [sección 5.2 del manual](MANUAL_DE_USO.md#52-qué-poner-en-cada-casilla).
 
 | Acción | Botón | Teclado |
 |---|---|---|
@@ -68,11 +74,11 @@ El tema oscuro es el predeterminado; para el **proyector** conviene el claro. Se
 
 | Para… | Comando |
 |---|---|
-| Ver paso a paso en la consola (Enter avanza) | `py -m simulador escenarios/e1_tres_procesos_rr4.json` |
-| Solo el resumen final (contadores, memoria, métricas) | `py -m simulador escenarios/e1_tres_procesos_rr4.json --modo resumen` |
+| Ver paso a paso en la consola (Enter avanza) | `py -m simulador escenarios/d1_demo_central.json` |
+| Solo el resumen final (contadores, memoria, métricas) | `py -m simulador escenarios/d1_demo_central.json --modo resumen` |
 | Cambiar un algoritmo sin editar el JSON | `py -m simulador escenarios/p2_sjf_diapositiva.json --planificador SJF --expropiativo si` |
-| Abrir el visor **sin servidor** con un escenario | `py -m simulador escenarios/e1_tres_procesos_rr4.json --visor --abrir` |
-| Guardar la traza en un archivo | `py -m simulador escenarios/e1_tres_procesos_rr4.json --modo resumen --traza trazas/e1.json` |
+| Abrir el visor **sin servidor** con un escenario | `py -m simulador escenarios/d1_demo_central.json --visor --abrir` |
+| Guardar la traza en un archivo | `py -m simulador escenarios/d1_demo_central.json --modo resumen --traza trazas/demo.json` |
 | Usar otro puerto | `py -m simulador.servidor --puerto 8767` |
 
 Sin servidor, el visor muestra la simulación de ese escenario, pero la pantalla de configuración no puede simular otros algoritmos.
@@ -103,6 +109,9 @@ Sin servidor, el visor muestra la simulación de ese escenario, pero la pantalla
 | `No se pudo simular: PID inválido …` | El PID empieza con un número, tiene espacios o es `SO`, `SISTEMA` o `INIT` | Usar algo como `P1` o `Editor` |
 | `No se pudo simular: … debe ser un número entero` | Un campo numérico tiene texto o decimales | Escribir un entero |
 | `No se pudo simular: escenario demasiado grande` | Más de 50 procesos o 5000 instrucciones en total | Reducir los procesos o el burst-time |
+| `'tamano_marco' debe ser una potencia de 2…` | Un escenario JSON usa otro tamaño de página | Usar 256, 512, 1024, 2048, 4096… |
+| `parámetros de configuración desconocidos: …` | El escenario JSON es de la v2.1 y usa opciones que se quitaron | Quitar `mmu`, `ajuste`, `memoria_total`, `memoria_so` y `cpus` de su `config` |
+| El visor dice `Traza de una versión anterior…` | La traza se generó antes de la versión 3 | Volver a generarla con `--visor` o `--traza` |
 | El resumen dice *se llegó al máximo de ticks* | La simulación se cortó en `max_ticks` | Subir `max_ticks` en el JSON del escenario |
 | Después de actualizar el código se ve la versión anterior | El navegador guardó la página en caché | Recargar con **Ctrl + F5** |
 | `--visor` no se refleja en el navegador | El visor ya estaba abierto | Recargar la página |

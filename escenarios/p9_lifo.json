@@ -1,5 +1,5 @@
 {
-  "nombre": "LIFO: el último en llegar se atiende primero (comparar --planificador FCFS y LIFO)",
+  "nombre": "LIFO: atiende al último que llegó",
   "config": {
     "planificador": "LIFO",
     "marcos": 4

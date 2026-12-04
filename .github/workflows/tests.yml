@@ -19,4 +19,4 @@ jobs:
       - name: Pruebas automáticas
         run: python -m unittest discover -s pruebas -t pruebas -v
       - name: Ejemplo E1 de punta a punta
-        run: python -m simulador escenarios/e1_tres_procesos_rr4.json --modo resumen
+        run: python -m simulador escenarios/d1_demo_central.json --modo resumen

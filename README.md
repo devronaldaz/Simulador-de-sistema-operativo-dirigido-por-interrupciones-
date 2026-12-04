@@ -9,7 +9,7 @@ Proyecto del curso **SI421U – Arquitectura de Computador y Sistemas Operativos
 ```bash
 git clone https://github.com/devronaldaz/Simulador-de-sistema-operativo-dirigido-por-interrupciones-.git
 cd Simulador-de-sistema-operativo-dirigido-por-interrupciones-
-python -m simulador escenarios/e1_tres_procesos_rr4.json
+python -m simulador.servidor --abrir
 ```
 
 En Windows use `py` en lugar de `python`. Solo requiere Python 3.10 o superior, sin dependencias.
@@ -17,7 +17,7 @@ En Windows use `py` en lugar de `python`. Solo requiere Python 3.10 o superior, 
 | Comando | Qué hace |
 |---|---|
 | `python -m simulador ESCENARIO` | Paso a paso en la consola (Enter avanza) |
-| `python -m simulador.servidor --abrir` | **Visor web**: elige los algoritmos de procesos y memoria y simula en el navegador (http://localhost:8766) |
+| `python -m simulador.servidor --abrir` | **Visor web**: elige la planificación y la memoria, y simula en el navegador (http://localhost:8766) |
 | `python -m simulador ESCENARIO --visor --abrir` | Visor con la traza de ese escenario, sin servidor |
 | `python -m simulador ESCENARIO --modo resumen` | Solo el resumen: contadores, memoria y métricas |
 | `python -m simulador ESCENARIO --planificador SJF --expropiativo si` | Cualquier parámetro del JSON se puede cambiar desde la línea de comandos |
@@ -28,22 +28,19 @@ En Windows use `py` en lugar de `python`. Solo requiere Python 3.10 o superior, 
 
 ## Qué simula
 
-**Procesos**
-- Estados Nuevo, Listo, Ejecutando, Bloqueado, **Zombie**, **Suspendido listo**, **Suspendido bloqueado** y Terminado, definidos como **tabla de transiciones** (T1–T13), cada cambio con su porqué.
-- Planificación **FCFS, LIFO, SJF (con y sin expropiación), Round Robin y Prioridades**, combinables con prioridad fija o **dinámica (inversa al uso de CPU)** y **aging**.
-- **Planificador y despachador separados**: el planificador muestra el momento que lo invocó (los 5 de la Sesión 6), su criterio y los candidatos; el despachador guarda y carga contextos.
-- Los **tres planificadores**: largo plazo (admisión y grado de multiprogramación), **mediano plazo** (suspende y reanuda procesos contra la hiperpaginación o para admitir a otro) y corto plazo.
-- **Varias CPU** (1 a 8) con cola de listos global, timer y TLB por CPU, y migraciones.
--  **worst time** (rechazar, truncar, cota SJF, por defecto); **señal kill**; recolección de zombies.
+**Lo principal**
 
-**Interrupciones:** timer (IRQ0), disco/DMA (IRQ14), llamadas al sistema (INT 0x80), fallo de página (14), protección (13), excepción (0), worst time, señal y NMI, con prioridades, IMR (eventos para enmascarar IRQ14), IF y anidamiento (la NMI entra aunque IF=0), y un contador por tipo y por proceso.
+- **Procesos:** Nuevo, Listo, Ejecutando, Bloqueado, **Zombie**, los dos **Suspendido** y Terminado, como **tabla de transiciones** (T1–T12). Cada cambio dice su porqué.
+- **Scheduler:** los 5 momentos en que actúa, su criterio, los candidatos y el elegido. Algoritmos **FCFS, LIFO, SJF, Round Robin y Prioridades** (fija o **dinámica**, con aging), con o sin expropiación según el caso. Incluye los planificadores de **largo, mediano y corto plazo**.
+- **Dispatcher:** los 4 pasos con los que entrega la CPU: guardar el contexto en el PCB del proceso que sale, cargar el del que entra, pasar a modo usuario y saltar al PC.
+- **Interrupciones:** timer (IRQ0), disco/DMA (IRQ14), llamadas al sistema (INT 0x80), fallo de página (vector 14) y señal. Se cuentan por tipo y por proceso, y la **línea de tiempo en vivo** muestra cada una debajo de su proceso.
+- **MMU:** traduce cada dirección paso a paso, en hexadecimal y binario: VA → página (VPN) y offset → tabla de páginas → marco (PFN) → dirección física. Muestra las páginas presentes y ausentes, las 7 etapas de un fallo de página y el mapa de memoria por frames, que también aparece junto al mapa de estados. Si un frame no tiene proceso, dice **SO**.
 
-**Memoria**
-- **MMU paginada**: VA → (p, d) → marco → PA visible en cada acceso; tabla de páginas con bits R y M; **TLB** con hit ratio; reemplazo **FIFO, LRU, Óptimo y Clock**, global o local; escritura a swap solo si M=1; marcos reservados al SO; conjunto de trabajo y EAT.
-- **MMU contigua** con base y límite y ajuste **primero, mejor, peor o siguiente** (como el ejemplo del profesor), con falta de memoria y fragmentación externa.
-- **Mapa de memoria** con registro inicial y final en hexadecimal, proceso o SO, estado del frame y estado del proceso.
+**Ampliación** (cerrada por defecto en la configuración, o en los casos de `pruebas/escenarios/`): periodo del timer, reemplazo FIFO, LRU, Óptimo y Clock (global o local), bits R y M, TLB, hiperpaginación, EAT y las demás interrupciones (NMI, protección y división por cero). Si ocurre una de estas interrupciones, se muestra y se cuenta.
 
-**Interfaz:** consola paso a paso y visor web en dos pantallas: primero se eligen los procesos y los algoritmos (planificación, paginación o contigua, reemplazo o ajuste); luego la simulación, separada en pestañas (procesos, línea de tiempo, PCB, historial, memoria, interrupciones y métricas, bitácora) con control de velocidad y el porcentaje procesado de cada proceso en CPU.
+El simulador usa una sola CPU. En la versión 3 se quitaron la memoria contigua (base y límite) y la opción de varias CPU; siguen en la etiqueta `v2.1`.
+
+**Visor:** primero se configura la simulación y luego se ve en 4 pestañas principales (*Procesos*, *Scheduler y dispatcher*, *Interrupciones* y *MMU*) y 4 de detalle (*Línea de tiempo*, *PCB*, *Historial y métricas* y *Bitácora*). También hay una consola paso a paso.
 
 ## Requisitos del curso
 
@@ -62,7 +59,7 @@ En Windows use `py` en lugar de `python`. Solo requiere Python 3.10 o superior, 
 python -m unittest discover -s pruebas -t pruebas
 ```
 
-Hay 88 pruebas, incluidos 250 escenarios aleatorios y la validación de entradas inválidas. Además de la **traza dorada** del ejemplo E1, incluyen los resultados conocidos de las diapositivas:
+Hay 96 pruebas, incluidos 250 escenarios aleatorios y la validación de entradas inválidas. Además de la **traza dorada** del ejemplo E1, incluyen los resultados conocidos de las diapositivas:
 
 | Caso | Resultado |
 |---|---|
@@ -71,8 +68,7 @@ Hay 88 pruebas, incluidos 250 escenarios aleatorios y la validación de entradas
 | FCFS frente a RR, 10 × 100 | 550 / 995,5 |
 | Reemplazo, cadena de la Semana 14 | FIFO 10, LRU 9, Óptimo 7 y Clock 9 fallos |
 | Belady | FIFO 9 → 10 |
-| MMU | VA 13 322 → PA 37 898 |
-| Ajustes | Primero, mejor y peor |
+| MMU | VA 13 322 → PA 37 898; guía del profesor: 0x1A3FF → 0x0B3FF |
 | EAT | ≈ 200 ns |
 | Conjunto de trabajo | W(13, 6) = {0, 2, 3, 4} |
 
@@ -85,18 +81,18 @@ simulador/          motor (Python, sin dependencias)
   nucleo.py           ciclo principal por tick
   controlador_int.py  IRR, IMR, IF, prioridades, anidamiento; único punto de conteo
   ivt.py · isr.py     tabla de vectores y rutinas de servicio
-  cpu.py · disco.py   hardware simulado: 1 a 8 CPU que acceden a memoria a través de la MMU
+  cpu.py · disco.py   hardware simulado: la CPU accede a la memoria a través de la MMU
   procesos.py         máquina de estados, colas y planificador de largo plazo
   planificacion/      registro de algoritmos, planificadores de corto y mediano plazo, despachador
-  memoria/            MMU paginada (gestor.py), contigua (contigua.py) y reemplazo
+  memoria/            MMU y memoria paginada (gestor.py) y reemplazo (reemplazo.py)
   contadores.py       contador de interrupciones e invariantes
   bitacora.py         bitácora transaccional y exportación JSON
   metricas.py         métricas y resumen
   consola.py · cli.py interfaz de texto
   servidor.py         servidor local del visor (API /api/simular)
 visor/              visor web: configuración + simulación en pestañas
-escenarios/         entradas JSON
-pruebas/            pruebas automáticas
+escenarios/         los 9 escenarios de la lista del visor (JSON)
+pruebas/            pruebas automáticas y 13 casos para probar el motor (pruebas/escenarios/)
 docs/               guía rápida, manual, matriz, traza de E1, estado y herramientas
 ```
 

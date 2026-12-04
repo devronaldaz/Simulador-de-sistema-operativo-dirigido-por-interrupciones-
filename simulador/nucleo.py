@@ -16,7 +16,7 @@ from .cpu import CPU
 from .disco import Disco
 from .eventos import Agenda
 from .ivt import TablaVectores
-from .memoria import crear_gestor
+from .memoria import GestorMemoria
 from .planificacion import Planificador
 from .planificacion.despachador import Despachador
 from .planificacion.mediano import PlanificadorMedianoPlazo
@@ -36,7 +36,7 @@ class Simulador:
         self.disco = Disco()
         self.planificador = Planificador(self.config)
         self.procesos = GestorProcesos(self, self.escenario.procesos)
-        self.memoria = crear_gestor(self)
+        self.memoria = GestorMemoria(self)
         self.mediano_plazo = PlanificadorMedianoPlazo(self)
         self.despachador = Despachador(self)
         self.ivt = TablaVectores()

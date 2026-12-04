@@ -1,5 +1,5 @@
 {
-  "nombre": "Planificador de largo plazo: grado de multiprogramación 2",
+  "nombre": "Largo plazo: se admiten hasta 2 procesos a la vez",
   "config": {
     "planificador": "RR",
     "quantum": 2,

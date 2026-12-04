@@ -92,18 +92,7 @@ Escenario `m3_tlb_bits_local.json` (dos procesos, escrituras que activan el bit 
 | CLOCK | local | 4 | 0 | 5 | 2 | 1 | — | 7353011,8 | 22 |
 | CLOCK | local | 4 | 2 | 5 | 2 | 1 | 0,059 | 7353011,8 | 22 |
 
-## 3. Memoria contigua
-
-Escenario `m2_memoria_contigua.json` (como el ejemplo del profesor: región del SO y procesos de distinto tamaño).
-
-| Ajuste | Rechazos por memoria | Fragmentación externa final | Espera prom. | Retorno prom. | Ticks |
-|---|--:|--:|--:|--:|--:|
-| primer | 4 | 0,0 | 8,0 | 14,33 | 22 |
-| mejor | 4 | 0,0 | 8,0 | 14,33 | 22 |
-| peor | 4 | 0,0 | 8,0 | 14,33 | 22 |
-| siguiente | 4 | 0,0 | 8,0 | 14,33 | 22 |
-
-## 4. Temporizador y quantum
+## 3. Temporizador y quantum
 
 Escenario `e1_tres_procesos_rr4.json`.
 
@@ -119,24 +108,13 @@ Escenario `e1_tres_procesos_rr4.json`.
 | 4 | 4 | 5 | 17 | 8 | 8,0 | 0/3/1/1 |
 | 4 | 8 | 6 | 22 | 7 | 7,33 | 4/0/0/2 |
 
-## 5. Varias CPU
+## 4. Planificador de mediano plazo
 
-Escenario `c1_varias_cpu.json` (seis procesos, cola de listos global). Con más CPU baja el tiempo total, pero llega un punto en que no hay trabajo para todas y el uso por procesador cae.
-
-| CPU | Ticks | Uso de CPU | Throughput | Espera prom. | Retorno prom. | Cambios ctx | Migraciones | IRQ0 |
-|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| 1 | 52 | 100,0 % | 0,115 | 34,83 | 44,83 | 20 | 0 | 52 |
-| 2 | 27 | 96,3 % | 0,222 | 12,0 | 22,0 | 20 | 6 | 54 |
-| 3 | 18 | 96,3 % | 0,333 | 4,5 | 14,5 | 20 | 9 | 54 |
-| 4 | 16 | 81,2 % | 0,375 | 1,17 | 11,17 | 13 | 7 | 64 |
-
-## 6. Planificador de mediano plazo
-
-`p10`: tres procesos que necesitan dos páginas cada uno y solo hay tres marcos; el mediano plazo suspende para que la demanda D quepa. `p11`: memoria contigua; suspende a un proceso bloqueado para admitir a otro.
+`p10`: tres procesos que necesitan dos páginas cada uno y solo hay tres marcos; el mediano plazo suspende para que la demanda D quepa. `p11`: solo se admiten dos procesos; suspende a uno bloqueado para admitir a otro.
 
 | Escenario | Mediano plazo | Ticks | Fallos de página | Suspensiones | Uso de CPU | Espera prom. | Retorno prom. |
 |---|---|--:|--:|--:|--:|--:|--:|
 | `p10_mediano_hiperpaginacion.json` | off | 63 | 32 | 0 | 42,9 % | 7,0 | 58,67 |
 | `p10_mediano_hiperpaginacion.json` | on | 55 | 9 | 3 | 49,1 % | 4,33 | 43,0 |
 | `p11_mediano_admision.json` | off | 18 | 0 | 0 | 100,0 % | 2,33 | 14,33 |
-| `p11_mediano_admision.json` | on | 18 | 0 | 1 | 100,0 % | 4,33 | 14,0 |
+| `p11_mediano_admision.json` | on | 22 | 1 | 1 | 81,8 % | 4,33 | 15,33 |

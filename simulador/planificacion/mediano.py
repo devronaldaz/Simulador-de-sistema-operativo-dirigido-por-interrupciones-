@@ -5,16 +5,16 @@ en memoria principal" (Sesión 6 – Planificación, diap. 4). No corre por
 iniciativa propia: lo invocan la ISR del timer y el fin de un proceso.
 
 Suspende (saca a swap) en dos casos:
-  1. Admisión: hay procesos en NUEVO que no entran (memoria o grado de
-     multiprogramación) y un proceso bloqueado en un read ocupa el lugar.
+  1. Admisión: hay procesos en NUEVO que no entran por el grado de
+     multiprogramación y un proceso bloqueado en un read ocupa el lugar.
   2. Hiperpaginación: la demanda D = Σ|W(t, Δ)| supera los marcos. La solución
      es reducir la multiprogramación (Semana 14, diap. 42).
 
 Reanuda al suspendido más antiguo cuando vuelve a caber, o cuando no queda
 ningún proceso activo en memoria (así el sistema siempre avanza).
 
-Simplificación: la copia a swap y desde swap no consume ticks. En memoria
-paginada el costo aparece después, como fallos de página del proceso reanudado.
+Simplificación: la copia a swap y desde swap no consume ticks. El costo
+aparece después, como fallos de página del proceso reanudado.
 """
 from __future__ import annotations
 
@@ -57,23 +57,20 @@ class PlanificadorMedianoPlazo:
         return [p for p in self._en_memoria()
                 if p.estado == Estado.LISTO or (p.estado == Estado.BLOQUEADO and p.espera_en == "disco")]
 
-    # ---- reanudar (T13) --------------------------------------------------------
+    # ---- reanudar (T12) --------------------------------------------------------
     def reanudar_pendientes(self) -> None:
         if not self.activo:
             return
         sim = self.sim
         for p in [q for q in sim.procesos.suspendidos if q.estado == Estado.SUSPENDIDO_LISTO]:
             en_memoria = self._en_memoria()
-            if not sim.procesos.hay_cupo() or not sim.memoria.cabe(p):
+            if not sim.procesos.hay_cupo():
                 return
-            if sim.memoria.modo == "paginada":
-                demanda, marcos = self._demanda([*en_memoria, p]), sim.config.marcos
-                if en_memoria and demanda > marcos:
-                    return
-                razon = (f"con él la demanda es D={demanda} ≤ {marcos} marcos" if demanda <= marcos
-                         else "no queda ningún otro proceso activo en memoria")
-            else:
-                razon = "hay un hueco donde cabe"
+            demanda, marcos = self._demanda([*en_memoria, p]), sim.config.marcos
+            if en_memoria and demanda > marcos:
+                return
+            razon = (f"hay lugar para él (con él se necesitan {demanda} de los {marcos} marcos)" if demanda <= marcos
+                     else "no queda ningún otro proceso activo en memoria")
             sim.bitacora.registrar(TipoPaso.PLAN, COMPONENTE, f"suspendidos {sim.procesos.pids(sim.procesos.suspendidos)}",
                                    f"elegido para reanudar: {p.pid}",
                                    f"{p.pid} es el suspendido listo más antiguo y {razon}: se trae de swap a memoria.")
@@ -81,28 +78,25 @@ class PlanificadorMedianoPlazo:
             sim.memoria.recargar(p)
             sim.procesos.reanudar(p)
 
-    # ---- suspender (T10 y T11) -------------------------------------------------
+    # ---- suspender (T9 y T10) -------------------------------------------------
     def _suspender_por_admision(self) -> None:
         sim = self.sim
         if any(p.estado == Estado.SUSPENDIDO_LISTO for p in sim.procesos.suspendidos):
             return                                       # primero vuelven los que ya estaban en el sistema
         nuevo = sim.procesos.cola_nuevos[0]
         fin_es = {d.pid: d.fin for d in sim.disco.peticiones}
-        victimas = [p for p in self._suspendibles() if p.estado == Estado.BLOQUEADO
-                    and sim.procesos.hay_cupo(liberados=1) and sim.memoria.cabe(nuevo, sin=p)]
-        if not victimas:
+        victimas = [p for p in self._suspendibles() if p.estado == Estado.BLOQUEADO]
+        if not victimas or not sim.procesos.hay_cupo(liberados=1):
             return
         victima = max(victimas, key=lambda p: (fin_es.get(p.pid, 0), p.pid))
         self._suspender(victima,
             f"{nuevo.pid} espera en NUEVO y no entra. {victima.pid} está bloqueado en E/S hasta "
-            f"t={fin_es.get(victima.pid)}: ocupa memoria sin poder usar la CPU, así que se saca a swap "
+            f"t={fin_es.get(victima.pid)}: ocupa un lugar sin poder usar la CPU, así que se saca a swap "
             f"para admitir a {nuevo.pid}.")
         sim.procesos.admitir_pendientes()
 
     def _suspender_por_hiperpaginacion(self) -> None:
         sim = self.sim
-        if sim.memoria.modo != "paginada":
-            return
         en_memoria = self._en_memoria()
         demanda, marcos = self._demanda(en_memoria), sim.config.marcos
         victimas = self._suspendibles()

@@ -1,4 +1,4 @@
-"""Versión 2.1: LIFO, mediano plazo, varias CPU, IMR y los errores corregidos en el motor."""
+"""Versión 2.1: LIFO, mediano plazo, IMR y los errores corregidos en el motor."""
 import unittest
 
 from simulador import Simulador, desde_dict, resumen
@@ -49,8 +49,8 @@ class MedianoPlazo(unittest.TestCase):
     def test_saca_a_un_bloqueado_para_admitir_a_otro(self):
         _, sin = correr("p11_mediano_admision.json", mediano_plazo="off")
         sim, con = correr("p11_mediano_admision.json")
-        self.assertEqual(transiciones(sim, "T10", "T11", "T12", "T13"),
-                         [("T11", "P1"), ("T12", "P1"), ("T13", "P1")])
+        self.assertEqual(transiciones(sim, "T9", "T10", "T11", "T12"),
+                         [("T10", "P1"), ("T11", "P1"), ("T12", "P1")])
         respuesta = [next(m for m in r["metricas"] if m["pid"] == "P3")["respuesta"] for r in (sin, con)]
         self.assertLess(respuesta[1], respuesta[0])        # P3 entra antes gracias a la suspensión
         self.assertEqual(con["invariantes"], ["OK"])
@@ -65,11 +65,10 @@ class MedianoPlazo(unittest.TestCase):
                 self.assertIn(pid, foto["suspendidos"])
 
     def test_kill_a_un_suspendido_se_entrega_al_volver(self):
-        procesos = [{"pid": "P1", "tamano": 12288, "guion": ["cpu:0", "read:0", "cpu:1", "cpu:2", "exit:2"]},
-                    {"pid": "P2", "burst": 9, "tamano": 12288},
-                    {"pid": "P3", "llegada": 3, "burst": 4, "tamano": 8192}]
-        config = {"planificador": "RR", "quantum": 3, "mmu": "contigua", "memoria_total": 32768,
-                  "memoria_so": 8192, "latencia_read": 10, "mediano_plazo": "on"}
+        procesos = [{"pid": "P1", "guion": ["cpu:0", "read:0", "cpu:0", "cpu:0", "exit:0"]},
+                    {"pid": "P2", "burst": 9}, {"pid": "P3", "llegada": 3, "burst": 4}]
+        config = {"planificador": "RR", "quantum": 3, "grado_multiprogramacion": 2, "marcos": 8,
+                  "latencia_read": 10, "mediano_plazo": "on"}
         sim, r = simular(config, procesos, [{"tick": 5, "tipo": "KILL", "pid": "P1"}])
         self.assertTrue(any("P1 está en SUSPENDIDO_BLOQUEADO" in c for c in causas(sim)))
         self.assertIn("SIGKILL", sim.procesos.pcb("P1").motivo_fin)
@@ -80,40 +79,12 @@ class MedianoPlazo(unittest.TestCase):
         self.assertEqual((r["suspensiones"], r["reanudaciones"]), (0, 0))
 
 
-class VariasCPU(unittest.TestCase):
-    def test_estudio_con_1_2_y_4(self):
-        r = {n: correr("c1_varias_cpu.json", cpus=n)[1] for n in (1, 2, 4)}
-        self.assertEqual([r[n]["ticks"] for n in r], [52, 27, 16])
-        self.assertEqual([r[n]["uso_cpu"] for n in r], [100.0, 96.3, 81.2])
-        for n in r:
-            self.assertEqual(r[n]["interrupciones_timer"], r[n]["ticks"] * n)      # un timer local por CPU
-            self.assertEqual(r[n]["invariantes"], ["OK"])
-        self.assertEqual(r[1]["migraciones"], 0)
-
-    def test_cada_proceso_en_una_sola_cpu_y_ninguna_ociosa_con_listos(self):
-        sim, _ = correr("c1_varias_cpu.json", cpus=4)
-        maximo = 0
-        for foto in sim.bitacora.instantaneas:
-            en_cpu = [c["pid"] for c in foto["cpus"] if c["pid"]]
-            self.assertEqual(sorted(en_cpu), sorted(p for p, e in foto["estados"].items() if e == "EJECUTANDO"))
-            self.assertFalse(foto["listos"] and len(en_cpu) < 4, f"CPU ociosa con procesos listos en t={foto['tick']}")
-            maximo = max(maximo, len(en_cpu))
-        self.assertEqual(maximo, 4)
-
-    def test_la_prioridad_expropia_al_peor_de_los_que_ejecutan(self):
-        procesos = [{"pid": "A", "burst": 8, "prioridad": 2}, {"pid": "B", "burst": 8, "prioridad": 5},
-                    {"pid": "C", "llegada": 2, "burst": 3, "prioridad": 1}]
-        sim, r = simular({"planificador": "PRIORIDAD", "cpus": 2, "marcos": 4}, procesos)
-        self.assertEqual(transiciones(sim, "T3"), [("T3", "B")])
-        self.assertEqual(r["expropiaciones_por_llegada"], 1)
-
-
 class Interrupciones(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.sim, cls.res = correr("i1_todas_las_interrupciones.json")
 
-    def test_aparecen_los_nueve_tipos(self):
+    def test_aparecen_los_ocho_tipos(self):
         for tipo in TipoInt:
             self.assertGreater(self.res["por_tipo"][tipo.value], 0, tipo.value)
         self.assertEqual(self.res["invariantes"], ["OK"])
@@ -167,20 +138,8 @@ class Memoria(unittest.TestCase):
         self.assertTrue(r["completo"])
         self.assertTrue(any("no hay ningún marco disponible" in c for c in causas(sim)))
 
-    def test_proceso_que_nunca_cabe_se_rechaza(self):
-        """Antes quedaba en NUEVO para siempre y la simulación no terminaba."""
-        procesos = [{"pid": "Grande", "burst": 3, "tamano": 99999}, {"pid": "P2", "burst": 3, "tamano": 4096}]
-        _, r = simular({"mmu": "contigua", "memoria_total": 32768}, procesos)
-        self.assertTrue(r["completo"])
-        self.assertEqual([m["rechazado"] for m in r["metricas"]], [True, False])
-
 
 class ErroresCorregidos(unittest.TestCase):
-    def test_worst_time_tambien_corta_en_llamadas_al_sistema(self):
-        guion = ["cpu:0", "cpu:0", "syscall:0:getpid", "syscall:0:getpid", "cpu:0", "exit:0"]
-        sim, r = simular({"worst_time": 3, "worst_time_modo": "truncar"}, [{"pid": "P1", "guion": guion}])
-        self.assertEqual((sim.procesos.pcb("P1").cpu_usado, r["por_tipo"]["WORST_TIME"]), (3, 1))
-
     def test_rr_con_prioridades_no_cede_a_uno_peor(self):
         """El porqué decía que el próximo era B, pero el planificador volvía a elegir a A."""
         procesos = [{"pid": "A", "burst": 7, "prioridad": 1}, {"pid": "B", "burst": 3, "prioridad": 4}]

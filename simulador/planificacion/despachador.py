@@ -35,6 +35,7 @@ class Despachador:
             while self._expropiar_al_peor():
                 self._ocupar_cpu()
         sim.cpu = sim.cpus[0]
+        sim.procesos.momentos.clear()        # los momentos de este tick ya se atendieron
 
     def _expropiar_al_peor(self) -> bool:
         """Expropiación por llegada (SJF expropiativo, prioridades): momentos 3 y 4."""
@@ -50,7 +51,7 @@ class Despachador:
         sim.cpu = cpu
         self.expropiaciones_llegada += 1
         sim.procesos.expropiar(actual,
-            f"Momento {sim.procesos.momento}. Con {plan.nombre} (expropiativo), {plan.describir(mejor)} es mejor "
+            f"{sim.procesos.momentos_texto()}. Con {plan.nombre} (expropiativo), {plan.describir(mejor)} es mejor "
             f"que {plan.describir(actual)}, así que se le quita la CPU a {actual.pid} y se guarda su contexto "
             f"(PC={actual.pc}) en su PCB.", componente=f"Planificador {plan.nombre} (expropiación)")
         return True
@@ -62,18 +63,22 @@ class Despachador:
         if not listos:
             sim.bitacora.registrar(TipoPaso.SCHED, "Planificador", f"{cpu.nombre} libre · cola listos []",
                                    f"{cpu.nombre} ociosa (proceso inactivo)",
-                                   f"No hay procesos listos: la {cpu.nombre} queda ociosa hasta la próxima interrupción.")
+                                   f"No hay procesos listos: la {cpu.nombre} queda ociosa hasta la próxima interrupción.",
+                                   detalle={"ociosa": {"cpu": cpu.nombre, "momentos": list(sim.procesos.momentos)}})
             return
 
         # 1) El planificador de corto plazo elige.
         antes = cola(listos)
         candidatos = ", ".join(plan.describir(q) for q in listos)
+        datos = [plan.datos(q) for q in listos]
         p = plan.elegir(listos)
         para = "" if len(sim.cpus) == 1 else f" para la {cpu.nombre}"
         sim.bitacora.registrar(TipoPaso.PLAN, f"Planificador de corto plazo ({plan.nombre})",
             f"cola listos {antes}", f"elegido: {p.pid}",
-            f"Momento de planificación {sim.procesos.momento}. Criterio: {plan.criterio_texto()}. "
-            f"Candidatos: {candidatos} → elige a {p.pid}{para}.")
+            f"{sim.procesos.momentos_texto()}. Criterio: {plan.criterio_texto()}. "
+            f"Candidatos: {candidatos} → elige a {p.pid}{para}.",
+            detalle={"decision": {"cpu": cpu.nombre, "momentos": list(sim.procesos.momentos), "elegido": p.pid,
+                                  "criterio": plan.criterio_texto(), "candidatos": datos}})
 
         # 2) El despachador hace el cambio de contexto.
         self.cambios_contexto += 1
@@ -88,11 +93,21 @@ class Despachador:
             migra = f" Migra de la CPU{p.ultima_cpu} a la {cpu.nombre}."
         p.ultima_cpu = cpu.id
         tlb = " La TLB se vacía (no hay ASID)." if sim.memoria.vaciar_tlb() else ""
-        ptbr = f", PTBR → tabla de páginas de {p.pid}" if sim.memoria.modo == "paginada" else \
-               f", base={p.base}, límite={p.limite}"
         turno = (f" Quantum asignado: {p.quantum_restante}." if p.quantum_restante
                  else " Sin quantum: ejecuta hasta bloquearse, terminar o ser expropiado.")
+        sale, cpu.salida = cpu.salida, None
         sim.procesos.poner_en_cpu(p, antes,
-            f"Despacho: (1) el contexto del proceso saliente ya quedó guardado en su PCB; (2) carga el contexto de "
-            f"{p.pid} desde su PCB (PC={p.pc}{ptbr}); (3) cambia el bit de modo a usuario; (4) salta a la "
-            f"instrucción PC={p.pc}.{turno}{tlb}{migra}")
+            f"Despacho: (1) {self._texto_saliente(sale)}; (2) carga el contexto de "
+            f"{p.pid} desde su PCB (PC={p.pc}, PTBR → tabla de páginas de {p.pid}); (3) cambia el bit de modo a usuario; (4) salta a la "
+            f"instrucción PC={p.pc}.{turno}{tlb}{migra}",
+            detalle={"despacho": {"cpu": cpu.nombre, "sale": sale, "entra": {"pid": p.pid, "pc": p.pc},
+                                  "quantum": p.quantum_restante, "tlb_vaciada": bool(tlb)}})
+
+    @staticmethod
+    def _texto_saliente(sale: dict | None) -> str:
+        if sale is None:
+            return "no hay proceso saliente: es el primer despacho de la CPU"
+        pid = sale["pid"]
+        if not sale["guarda"]:
+            return f"{pid} finalizó, así que no hay un contexto que deba reanudarse"
+        return f"el contexto de {pid} (PC={sale['pc']}) ya quedó guardado en su PCB"

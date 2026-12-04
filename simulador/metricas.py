@@ -25,7 +25,6 @@ def resumen(sim: "Simulador") -> dict[str, Any]:
             "respuesta": None if p.primer_despacho is None else p.primer_despacho - p.llegada,
             "instrucciones": p.instrucciones_completadas,
             "prioridad_final": p.prioridad, "clase": p.clase,
-            "rechazado": p.primer_despacho is None and p.estado == Estado.TERMINADO and not admitido,
         })
     atendidos = [m for m in procesos if m["retorno"] is not None]
 
@@ -53,7 +52,6 @@ def resumen(sim: "Simulador") -> dict[str, Any]:
         "migraciones": sim.despachador.migraciones,
         "suspensiones": sim.mediano_plazo.suspensiones,
         "reanudaciones": sim.mediano_plazo.reanudaciones,
-        "rechazados": sim.procesos.rechazados,
         "memoria": sim.memoria.resumen(),
         "metricas": procesos,
         "promedios": {"espera": prom("espera"), "retorno": prom("retorno"), "respuesta": prom("respuesta")},

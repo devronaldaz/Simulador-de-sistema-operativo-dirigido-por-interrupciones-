@@ -14,6 +14,7 @@ class CPU:
         self.sim = sim
         self.id = numero
         self.actual: PCB | None = None
+        self.salida: dict | None = None      # el último proceso que dejó esta CPU (cambio de contexto)
 
     @property
     def nombre(self) -> str:
@@ -27,10 +28,6 @@ class CPU:
             return None
         if p.senal_pendiente:                 # la señal se entrega al volver a modo usuario
             return Senal(TipoInt.SENAL, p.pid, "SIG", {"entrega": True, "senal": p.senal_pendiente})
-        cfg = self.sim.config
-        tope = cfg.worst_time if cfg.worst_time_modo == "truncar" else 0
-        if tope and p.cpu_usado >= tope:      # llegó al tope en una syscall o un read: se corta antes de seguir
-            return Senal(TipoInt.WORST_TIME, p.pid, "WT", {"usado": p.cpu_usado})
         ins = p.instruccion_actual
         acceso = self.sim.memoria.acceder(p, ins, escritura=ins.op == "write")
         if not acceso.ok:
@@ -51,8 +48,6 @@ class CPU:
             self.sim.bitacora.registrar(TipoPaso.EXEC, self.nombre, f"{p.pid}: PC={p.pc}", f"{p.pid}: PC={p.pc + 1}",
                 f"Ejecuta {ins}. {acceso.texto}; uso del marco = t{self.sim.tick}.{reintento}")
             p.pc += 1
-            if tope and p.cpu_usado >= tope:
-                return Senal(TipoInt.WORST_TIME, p.pid, "WT", {"usado": p.cpu_usado})
             return None
         if ins.op in ("syscall", "read"):
             p.pc += 1

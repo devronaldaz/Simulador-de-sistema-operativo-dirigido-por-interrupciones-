@@ -13,7 +13,7 @@ if __name__ == "__main__":          # al ejecutarlo directamente, la raíz del r
 
 from simulador import ErrorEscenario, Simulador, desde_dict, resumen  # noqa: E402
 from simulador.config import OPCIONES  # noqa: E402
-from utilidades import ESCENARIOS, correr  # noqa: E402
+from utilidades import correr, todos_los_escenarios  # noqa: E402
 
 ESCENARIOS_ALEATORIOS = 250
 
@@ -21,10 +21,10 @@ ESCENARIOS_ALEATORIOS = 250
 def escenario_aleatorio(semilla: int) -> dict:
     r = random.Random(semilla)
     cfg = {clave: r.choice(sorted(valores)) for clave, valores in OPCIONES.items()}
-    cfg.update(quantum=r.randint(1, 5), aging=r.choice([0, 0, 3]), worst_time=r.choice([0, 0, 6, 12]),
-               periodo_timer=r.choice([1, 1, 2, 3]), recolector_ticks=r.randint(1, 4), cpus=r.choice([1, 1, 2, 3]),
+    cfg.update(quantum=r.randint(1, 5), aging=r.choice([0, 0, 3]),
+               periodo_timer=r.choice([1, 1, 2, 3]), recolector_ticks=r.randint(1, 4),
                grado_multiprogramacion=r.choice([0, 0, 1, 2, 3]), marcos=r.randint(1, 5), marcos_so=r.choice([0, 2]),
-               tlb=r.choice([0, 2]), memoria_total=32768, memoria_so=8192, max_ticks=1500,
+               tlb=r.choice([0, 2]), max_ticks=1500,
                pagina_0_residente_al_admitir=r.random() < 0.7, expropiativo=r.choice([None, True, False]))
     procesos = []
     for n in range(r.randint(1, 6)):
@@ -50,6 +50,35 @@ def escenario_aleatorio(semilla: int) -> dict:
     return {"nombre": f"aleatorio {semilla}", "config": cfg, "procesos": procesos, "eventos_externos": eventos}
 
 
+def problemas_de_los_datos_del_visor(sim: Simulador) -> list[str]:
+    """Los datos por partes deben contar lo mismo que la bitácora."""
+    errores, elegido, tam = [], {}, sim.config.tamano_marco
+    for p in sim.bitacora.pasos:
+        d, tr = p.detalle or {}, p.transicion or {}
+        if "decision" in d:
+            dec = d["decision"]
+            elegido[dec["cpu"]] = dec["elegido"]
+            if not dec["momentos"] or dec["elegido"] not in [c["pid"] for c in dec["candidatos"]]:
+                errores.append(f"paso {p.paso}: decisión sin momento o con un elegido que no era candidato")
+        if tr.get("id") == "T2":
+            des = d["despacho"]
+            if not des["entra"]["pid"] == tr["pid"] == elegido.get(des["cpu"]):
+                errores.append(f"paso {p.paso}: el despacho no coincide con la decisión")
+            if des["entra"]["pc"] != p.vista["pcb"][tr["pid"]]["pc"]:
+                errores.append(f"paso {p.paso}: el PC cargado no es el del PCB")
+            sale = des["sale"]
+            if sale and sale["guarda"] and sale["pc"] != p.vista["pcb"][sale["pid"]]["pc"]:
+                errores.append(f"paso {p.paso}: el PC guardado no es el del PCB")
+        t = p.vista["traduccion"]
+        if t and (t["va"] != t["pagina"] * tam + t["desplazamiento"] or
+                  t["resultado"] == "ok" and t["pa"] != t["marco"] * tam + t["desplazamiento"] or
+                  t["resultado"] != "ok" and (t["pa"], t["marco"]) != (None, None)):
+            errores.append(f"paso {p.paso}: traducción incorrecta {t}")
+    if any(foto["momentos"] for foto in sim.bitacora.instantaneas):
+        errores.append("quedan momentos de planificación de un tick anterior")
+    return errores[:3]
+
+
 def problemas(datos: dict) -> list[str]:
     """Corre el escenario y devuelve todo lo que esté mal (lista vacía = correcto)."""
     sim = Simulador(desde_dict(datos)).ejecutar()
@@ -58,11 +87,9 @@ def problemas(datos: dict) -> list[str]:
         errores += res["invariantes"]
     if not res["completo"]:
         return errores + ["la simulación no termina"]
-    if cfg.mmu == "paginada":
-        if any(m.pid for m in sim.memoria.marcos) or sim.memoria.espera_marco:
-            errores.append("quedan marcos ocupados o pedidos en espera al final")
-    elif any(r.dueño not in (None, "SO") for r in sim.memoria.regiones):
-        errores.append("quedan regiones ocupadas al final")
+    if any(m.pid for m in sim.memoria.marcos) or sim.memoria.espera_marco:
+        errores.append("quedan marcos ocupados o pedidos en espera al final")
+    errores += problemas_de_los_datos_del_visor(sim)
     if sim.disco.peticiones:
         errores.append("quedan operaciones de disco al final")
     if res["suspensiones"] != res["reanudaciones"]:
@@ -70,8 +97,6 @@ def problemas(datos: dict) -> list[str]:
     for p in sim.procesos.pcbs:
         if sum(p.tiempo_en_estado.values()) > sim.tick - p.llegada:
             errores.append(f"{p.pid}: los tiempos por estado no cuadran")
-        if cfg.worst_time and cfg.worst_time_modo == "truncar" and p.cpu_usado > cfg.worst_time:
-            errores.append(f"{p.pid}: superó el worst time")
     for foto in sim.bitacora.instantaneas:
         if foto["listos"] and any(c["pid"] is None for c in foto["cpus"]):
             errores.append(f"t={foto['tick']}: CPU ociosa con procesos listos")
@@ -92,27 +117,27 @@ class EscenariosAleatorios(unittest.TestCase):
 
 class EscenariosIncluidos(unittest.TestCase):
     def test_todos_terminan_y_cuadran(self):
-        archivos = sorted(ESCENARIOS.glob("*.json"))
-        self.assertGreaterEqual(len(archivos), 23)
+        archivos = todos_los_escenarios()
+        self.assertEqual(len(archivos), 22)
+        self.assertEqual(len({f.name for f in archivos}), 22)      # ninguno repetido en las dos carpetas
         for ruta in archivos:
             with self.subTest(escenario=ruta.name):
                 datos = json.loads(ruta.read_text(encoding="utf-8"))
                 datos.setdefault("eventos_externos", [])
                 self.assertEqual(problemas(datos), [])
 
-    def test_todos_con_cada_algoritmo_y_con_2_cpu(self):
-        for ruta in sorted(ESCENARIOS.glob("*.json")):
+    def test_todos_con_cada_algoritmo(self):
+        for ruta in todos_los_escenarios():
             if ruta.name.startswith("s6_"):        # 1000 instrucciones: se prueba aparte
                 continue
             for algoritmo in sorted(OPCIONES["planificador"]):
-                for cpus in (1, 2):
-                    with self.subTest(escenario=ruta.name, algoritmo=algoritmo, cpus=cpus):
-                        _, r = correr(ruta.name, planificador=algoritmo, cpus=cpus)
-                        self.assertTrue(r["completo"])
-                        self.assertEqual(r["invariantes"], ["OK"])
+                with self.subTest(escenario=ruta.name, algoritmo=algoritmo):
+                    _, r = correr(ruta.name, planificador=algoritmo)
+                    self.assertTrue(r["completo"])
+                    self.assertEqual(r["invariantes"], ["OK"])
 
     def test_la_traza_se_puede_exportar(self):
-        sim, r = correr("i1_todas_las_interrupciones.json", cpus=2, mediano_plazo="on")
+        sim, r = correr("i1_todas_las_interrupciones.json", mediano_plazo="on")
         datos = json.loads(json.dumps(sim.bitacora.como_dict(r)))
         self.assertEqual(len(datos["pasos"]), r["pasos"])
         self.assertIn("SUSPENDIDO_LISTO", datos["estados"])
@@ -128,9 +153,10 @@ class EntradasInvalidas(unittest.TestCase):
 
     def test_configuracion(self):
         for clave, valor in (("quantum", 0), ("quantum", "4"), ("quantum", 2.5), ("quantum", True), ("quantum", None),
-                             ("marcos", 0), ("marcos", 10 ** 7), ("cpus", 0), ("cpus", 9), ("tlb", -1),
+                             ("marcos", 0), ("marcos", 10 ** 7), ("cpus", 2), ("tlb", -1),
                              ("max_ticks", 10 ** 8), ("planificador", ["RR"]), ("planificador", None),
-                             ("mediano_plazo", True), ("expropiativo", "si"), ("memoria_so", 65536),
+                             ("mediano_plazo", True), ("expropiativo", "si"), ("tamano_marco", 3000),
+                             ("tamano_marco", 8), ("mmu", "contigua"),
                              ("pagina_0_residente_al_admitir", 1), ("no_existe", 1)):
             self.rechaza(config={clave: valor})
 

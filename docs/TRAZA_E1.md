@@ -1,4 +1,4 @@
-# Traza del escenario: E1 - tres procesos, Round Robin q=4, 3 marcos, LRU
+# Traza del escenario: E1: las 6 transiciones, división entre cero y NMI
 
 Generada con `python docs/herramientas/exportar_traza.py` a partir de `escenarios/e1_tres_procesos_rr4.json`. Cada fila es un paso atómico de la bitácora (opción A): estado antes, estado después y causa.
 
@@ -11,13 +11,13 @@ Generada con `python docs/herramientas/exportar_traza.py` a partir de `escenario
 
 ## Interrupciones por proceso y tipo (R4)
 
-| Proceso | TIMER | ES_DMA | SYSCALL | FALLO_PAG | EXCEPCION | NMI | WORST_TIME | SENAL | PROTECCION | Total |
-|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| P1 | 9 | 1 | 2 | 1 | 0 | 0 | 0 | 0 | 0 | 13 |
-| P2 | 4 | 1 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 8 |
-| P3 | 5 | 0 | 2 | 0 | 1 | 1 | 0 | 0 | 0 | 9 |
-| SISTEMA | 5 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 5 |
-| **Total** | **23** | **2** | **7** | **1** | **1** | **1** | **0** | **0** | **0** | **35** |
+| Proceso | TIMER | ES_DMA | SYSCALL | FALLO_PAG | EXCEPCION | NMI | SENAL | PROTECCION | Total |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| P1 | 9 | 1 | 2 | 1 | 0 | 0 | 0 | 0 | 13 |
+| P2 | 4 | 1 | 3 | 0 | 0 | 0 | 0 | 0 | 8 |
+| P3 | 5 | 0 | 2 | 0 | 1 | 1 | 0 | 0 | 9 |
+| SISTEMA | 5 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 5 |
+| **Total** | **23** | **2** | **7** | **1** | **1** | **1** | **0** | **0** | **35** |
 
 ## Métricas por proceso
 
@@ -37,8 +37,8 @@ Generada con `python docs/herramientas/exportar_traza.py` a partir de `escenario
 | 4 | 0 | INT | 2 | Ctrl. de interrupciones | init ejecuta INT 0x80 (spawn P2) | Vector 0x80 → ISR de llamada al sistema |  | Trap síncrono: se pide crear P2 (equivale a fork+exec; su padre es init). [INT #2] |
 | 5 | 0 | MEM | 2 | Gestor de memoria | M1:libre | M1:P2.0 |  | El cargador deja residente la página 0 (código inicial) de P2 en el marco M1 (direcciones físicas 0x1000–0x1FFF). |
 | 6 | 0 | TRANS | 2 | Gestor de procesos | P2: NUEVO · en creación · cola listos [P1] | P2: LISTO · cola listos [P1, P2] | T1: P2 NUEVO → LISTO | Admisión: el SO creó el PCB de P2 y completó su preparación; entra al final de la cola de listos. |
-| 7 | 0 | PLAN |  | Planificador de corto plazo (RR) | cola listos [P1, P2] | elegido: P1 |  | Momento de planificación 4 · se creó P2. Criterio: orden de llegada a la cola (la cabeza). Candidatos: P1, P2 → elige a P1. |
-| 8 | 0 | TRANS |  | Despachador (cambio de contexto) | P1: LISTO · cola listos [P1, P2] | P1: EJECUTANDO · CPU=P1 · cola listos [P2] | T2: P1 LISTO → EJECUTANDO | Despacho: (1) el contexto del proceso saliente ya quedó guardado en su PCB; (2) carga el contexto de P1 desde su PCB (PC=0, PTBR → tabla de páginas de P1); (3) cambia el bit de modo a usuario; (4) salta a la instrucción PC=0. Quantum asignado: 4. |
+| 7 | 0 | PLAN |  | Planificador de corto plazo (RR) | cola listos [P1, P2] | elegido: P1 |  | Momentos de planificación 4 · se creó P1; 4 · se creó P2. Criterio: orden de llegada a la cola (la cabeza). Candidatos: P1, P2 → elige a P1. |
+| 8 | 0 | TRANS |  | Despachador (cambio de contexto) | P1: LISTO · cola listos [P1, P2] | P1: EJECUTANDO · CPU=P1 · cola listos [P2] | T2: P1 LISTO → EJECUTANDO | Despacho: (1) no hay proceso saliente: es el primer despacho de la CPU; (2) carga el contexto de P1 desde su PCB (PC=0, PTBR → tabla de páginas de P1); (3) cambia el bit de modo a usuario; (4) salta a la instrucción PC=0. Quantum asignado: 4. |
 | 9 | 1 | EXEC |  | CPU | P1: PC=0 | P1: PC=1 |  | Ejecuta cpu:0. MMU: VA=0 → p=0, d=0 · marco 0 → PA=0 (0x0); uso del marco = t1. |
 | 10 | 1 | INT | 3 | Ctrl. de interrupciones | IRR={IRQ0} · CPU=P1 | IRQ0 → ISR timer; P1 continúa |  | Timer: P1 lleva 1/4 del quantum; no se agota y la ISR retorna al mismo proceso (sin cambio de proceso). [INT #3] |
 | 11 | 2 | EXEC |  | CPU | P1: PC=1 | P1: PC=2 |  | Ejecuta cpu:0. MMU: VA=0 → p=0, d=0 · marco 0 → PA=0 (0x0); uso del marco = t2. |
@@ -52,14 +52,14 @@ Generada con `python docs/herramientas/exportar_traza.py` a partir de `escenario
 | 19 | 4 | INT | 7 | Ctrl. de interrupciones | IRR={IRQ0} · CPU=P1 | IRQ0 → ISR timer; quantum agotado |  | Timer: quantum de P1 agotado (4/4). [INT #7] |
 | 20 | 4 | TRANS | 7 | Planificador RR (cambio de contexto) | P1: EJECUTANDO · CPU=P1 · cola listos [P2, P3] | P1: LISTO · CPU libre · cola listos [P2, P3, P1] | T3: P1 EJECUTANDO → LISTO | Interrupción del timer (IRQ0); quantum agotado (4/4); hay listos [P2, P3] (el próximo según RR es P2), así que se expropia la CPU y se guarda el contexto de P1 (PC=4) en su PCB. |
 | 21 | 4 | PLAN |  | Planificador de corto plazo (RR) | cola listos [P2, P3, P1] | elegido: P2 |  | Momento de planificación 2 · P1 pasó de ejecutando a listo. Criterio: orden de llegada a la cola (la cabeza). Candidatos: P2, P3, P1 → elige a P2. |
-| 22 | 4 | TRANS |  | Despachador (cambio de contexto) | P2: LISTO · cola listos [P2, P3, P1] | P2: EJECUTANDO · CPU=P2 · cola listos [P3, P1] | T2: P2 LISTO → EJECUTANDO | Despacho: (1) el contexto del proceso saliente ya quedó guardado en su PCB; (2) carga el contexto de P2 desde su PCB (PC=0, PTBR → tabla de páginas de P2); (3) cambia el bit de modo a usuario; (4) salta a la instrucción PC=0. Quantum asignado: 4. |
+| 22 | 4 | TRANS |  | Despachador (cambio de contexto) | P2: LISTO · cola listos [P2, P3, P1] | P2: EJECUTANDO · CPU=P2 · cola listos [P3, P1] | T2: P2 LISTO → EJECUTANDO | Despacho: (1) el contexto de P1 (PC=4) ya quedó guardado en su PCB; (2) carga el contexto de P2 desde su PCB (PC=0, PTBR → tabla de páginas de P2); (3) cambia el bit de modo a usuario; (4) salta a la instrucción PC=0. Quantum asignado: 4. |
 | 23 | 5 | EXEC |  | CPU | P2: PC=0 | P2: PC=1 |  | Ejecuta cpu:0. MMU: VA=0 → p=0, d=0 · marco 1 → PA=4096 (0x1000); uso del marco = t5. |
 | 24 | 5 | INT | 8 | Ctrl. de interrupciones | IRR={IRQ0} · CPU=P2 | IRQ0 → ISR timer; P2 continúa |  | Timer: P2 lleva 1/4 del quantum; no se agota y la ISR retorna al mismo proceso (sin cambio de proceso). [INT #8] |
 | 25 | 6 | INT | 9 | Ctrl. de interrupciones | P2 ejecuta INT 0x80 (read) | Vector 0x80 → ISR de llamada al sistema |  | Trap síncrono: P2 pide read(); cambio de modo usuario→kernel. [INT #9] |
 | 26 | 6 | TRANS | 9 | Gestor de procesos | P2: EJECUTANDO · CPU=P2 · cola disco [] | P2: BLOQUEADO · CPU libre · cola disco [P2] | T4: P2 EJECUTANDO → BLOQUEADO | read() bloqueante: el disco tarda 4 ticks; P2 espera el evento «fin de E/S» (llegará en t=10). |
 | 27 | 6 | INT | 10 | Ctrl. de interrupciones | IRR={IRQ0} · CPU libre | IRQ0 → ISR timer; sin proceso en CPU |  | Timer: no hay proceso en CPU en este instante; la interrupción se atribuye al Sistema. [INT #10] |
 | 28 | 6 | PLAN |  | Planificador de corto plazo (RR) | cola listos [P3, P1] | elegido: P3 |  | Momento de planificación 1 · P2 se bloqueó. Criterio: orden de llegada a la cola (la cabeza). Candidatos: P3, P1 → elige a P3. |
-| 29 | 6 | TRANS |  | Despachador (cambio de contexto) | P3: LISTO · cola listos [P3, P1] | P3: EJECUTANDO · CPU=P3 · cola listos [P1] | T2: P3 LISTO → EJECUTANDO | Despacho: (1) el contexto del proceso saliente ya quedó guardado en su PCB; (2) carga el contexto de P3 desde su PCB (PC=0, PTBR → tabla de páginas de P3); (3) cambia el bit de modo a usuario; (4) salta a la instrucción PC=0. Quantum asignado: 4. |
+| 29 | 6 | TRANS |  | Despachador (cambio de contexto) | P3: LISTO · cola listos [P3, P1] | P3: EJECUTANDO · CPU=P3 · cola listos [P1] | T2: P3 LISTO → EJECUTANDO | Despacho: (1) el contexto de P2 (PC=2) ya quedó guardado en su PCB; (2) carga el contexto de P3 desde su PCB (PC=0, PTBR → tabla de páginas de P3); (3) cambia el bit de modo a usuario; (4) salta a la instrucción PC=0. Quantum asignado: 4. |
 | 30 | 7 | EXEC |  | CPU | P3: PC=0 | P3: PC=1 |  | Ejecuta cpu:0. MMU: VA=0 → p=0, d=0 · marco 2 → PA=8192 (0x2000); uso del marco = t7. |
 | 31 | 7 | INT | 11 | Ctrl. de interrupciones | IRR={IRQ0} · CPU=P3 | IRQ0 → ISR timer; P3 continúa |  | Timer: P3 lleva 1/4 del quantum; no se agota y la ISR retorna al mismo proceso (sin cambio de proceso). [INT #11] |
 | 32 | 8 | INT | 12 | Ctrl. de interrupciones | P3 ejecuta INT 0x80 (getpid) | Vector 0x80 → ISR de llamada al sistema |  | Trap síncrono: P3 pide getpid(); cambio de modo usuario→kernel. [INT #12] |
@@ -72,15 +72,15 @@ Generada con `python docs/herramientas/exportar_traza.py` a partir de `escenario
 | 39 | 10 | TRANS | 15 | Planificador RR (cambio de contexto) | P3: EJECUTANDO · CPU=P3 · cola listos [P1] | P3: LISTO · CPU libre · cola listos [P1, P3] | T3: P3 EJECUTANDO → LISTO | Interrupción del timer (IRQ0); quantum agotado (4/4); hay listos [P1] (el próximo según RR es P1), así que se expropia la CPU y se guarda el contexto de P3 (PC=4) en su PCB. |
 | 40 | 10 | INT | 16 | Ctrl. de interrupciones | IRQ14 pendiente; llegó el EOI de IRQ0 | IRQ14 → ISR de fin de E/S/DMA |  | El disco avisa que terminó la lectura pedida por P2. [INT #16] |
 | 41 | 10 | TRANS | 16 | Gestor de procesos | P2: BLOQUEADO · cola disco [P2] · cola listos [P1, P3] | P2: LISTO · cola disco [] · cola listos [P1, P3, P2] | T5: P2 BLOQUEADO → LISTO | Fin de E/S (IRQ14): ocurrió el evento que P2 esperaba; vuelve a la cola de listos, no a la CPU. |
-| 42 | 10 | PLAN |  | Planificador de corto plazo (RR) | cola listos [P1, P3, P2] | elegido: P1 |  | Momento de planificación 3 · P2 pasó de bloqueado a listo por fin de E/S. Criterio: orden de llegada a la cola (la cabeza). Candidatos: P1, P3, P2 → elige a P1. |
-| 43 | 10 | TRANS |  | Despachador (cambio de contexto) | P1: LISTO · cola listos [P1, P3, P2] | P1: EJECUTANDO · CPU=P1 · cola listos [P3, P2] | T2: P1 LISTO → EJECUTANDO | Despacho: (1) el contexto del proceso saliente ya quedó guardado en su PCB; (2) carga el contexto de P1 desde su PCB (PC=4, PTBR → tabla de páginas de P1); (3) cambia el bit de modo a usuario; (4) salta a la instrucción PC=4. Quantum asignado: 4. |
+| 42 | 10 | PLAN |  | Planificador de corto plazo (RR) | cola listos [P1, P3, P2] | elegido: P1 |  | Momentos de planificación 2 · P3 pasó de ejecutando a listo; 3 · P2 pasó de bloqueado a listo por fin de E/S. Criterio: orden de llegada a la cola (la cabeza). Candidatos: P1, P3, P2 → elige a P1. |
+| 43 | 10 | TRANS |  | Despachador (cambio de contexto) | P1: LISTO · cola listos [P1, P3, P2] | P1: EJECUTANDO · CPU=P1 · cola listos [P3, P2] | T2: P1 LISTO → EJECUTANDO | Despacho: (1) el contexto de P3 (PC=4) ya quedó guardado en su PCB; (2) carga el contexto de P1 desde su PCB (PC=4, PTBR → tabla de páginas de P1); (3) cambia el bit de modo a usuario; (4) salta a la instrucción PC=4. Quantum asignado: 4. |
 | 44 | 11 | INT | 17 | Ctrl. de interrupciones | P1 ejecuta cpu:1 (PC=4) | Vector 14 → ISR de fallo de página |  | Excepción síncrona (fault): MMU: VA=4096 → p=1, d=0 · PTE de la página 1: presente=0 → fallo de página. La instrucción no se completa y PC=4 se conserva para reintentarla. Pasos: validar → obtener marco → cargar → reanudar. [INT #17] |
 | 45 | 11 | MEM | 17 | Gestor de memoria (LRU) | M0:P1.0 M1:P2.0 M2:P3.0 | M0:P1.0 invalidada |  | Reemplazo LRU: no hay marcos libres. Últimos usos: M0=t4, M1=t6, M2=t10. Víctima = P1.0 en M0 (la menos recientemente usada). Página limpia (M=0): se descarta sin escribir en swap. Se marca ausente en la tabla de P1. |
 | 46 | 11 | MEM | 17 | Gestor de memoria | M0:P1.0 invalidada | M0:P1.1(cargando) M1:P2.0 M2:P3.0 |  | Se programa la transferencia DMA de P1.1 hacia M0; terminará en t=14 (IRQ14). |
 | 47 | 11 | TRANS | 17 | Gestor de procesos | P1: EJECUTANDO · CPU=P1 · cola disco [] | P1: BLOQUEADO · CPU libre · cola disco [P1] | T4: P1 EJECUTANDO → BLOQUEADO | Fallo de página en P1.1: P1 debe esperar a que el DMA cargue la página (evento de E/S). |
 | 48 | 11 | INT | 18 | Ctrl. de interrupciones | IRR={IRQ0} · CPU libre | IRQ0 → ISR timer; sin proceso en CPU |  | Timer: no hay proceso en CPU en este instante; la interrupción se atribuye al Sistema. [INT #18] |
 | 49 | 11 | PLAN |  | Planificador de corto plazo (RR) | cola listos [P3, P2] | elegido: P3 |  | Momento de planificación 1 · P1 se bloqueó. Criterio: orden de llegada a la cola (la cabeza). Candidatos: P3, P2 → elige a P3. |
-| 50 | 11 | TRANS |  | Despachador (cambio de contexto) | P3: LISTO · cola listos [P3, P2] | P3: EJECUTANDO · CPU=P3 · cola listos [P2] | T2: P3 LISTO → EJECUTANDO | Despacho: (1) el contexto del proceso saliente ya quedó guardado en su PCB; (2) carga el contexto de P3 desde su PCB (PC=4, PTBR → tabla de páginas de P3); (3) cambia el bit de modo a usuario; (4) salta a la instrucción PC=4. Quantum asignado: 4. |
+| 50 | 11 | TRANS |  | Despachador (cambio de contexto) | P3: LISTO · cola listos [P3, P2] | P3: EJECUTANDO · CPU=P3 · cola listos [P2] | T2: P3 LISTO → EJECUTANDO | Despacho: (1) el contexto de P1 (PC=4) ya quedó guardado en su PCB; (2) carga el contexto de P3 desde su PCB (PC=4, PTBR → tabla de páginas de P3); (3) cambia el bit de modo a usuario; (4) salta a la instrucción PC=4. Quantum asignado: 4. |
 | 51 | 12 | EXEC |  | CPU | P3: PC=4 | P3: PC=5 |  | Ejecuta cpu:0. MMU: VA=0 → p=0, d=0 · marco 2 → PA=8192 (0x2000); uso del marco = t12. |
 | 52 | 12 | INT | 19 | Ctrl. de interrupciones | IRR={IRQ0} · CPU=P3 | IRQ0 → ISR timer; P3 continúa |  | Timer: P3 lleva 1/4 del quantum; no se agota y la ISR retorna al mismo proceso (sin cambio de proceso). [INT #19] |
 | 53 | 12 | INT | 20 | Ctrl. de interrupciones | ISR(IRQ0) en curso, IF=0 | NMI atendida (anidada) y ISR(IRQ0) reanudada |  | Llega una NMI durante la ISR del timer. IF=0 enmascara las IRQ normales pero NO la NMI: se atiende de inmediato (anidamiento); la rutina de emergencia solo registra el evento y retorna con IRET. [INT #20] |
@@ -89,7 +89,7 @@ Generada con `python docs/herramientas/exportar_traza.py` a partir de `escenario
 | 56 | 13 | MEM | 21 | Gestor de memoria | M2:P3.0 | M2:libre |  | P3 terminó: el SO libera los recursos asignados; M2 queda libre. |
 | 57 | 13 | INT | 22 | Ctrl. de interrupciones | IRR={IRQ0} · CPU libre | IRQ0 → ISR timer; sin proceso en CPU |  | Timer: no hay proceso en CPU en este instante; la interrupción se atribuye al Sistema. [INT #22] |
 | 58 | 13 | PLAN |  | Planificador de corto plazo (RR) | cola listos [P2] | elegido: P2 |  | Momento de planificación 5 · P3 finalizó. Criterio: orden de llegada a la cola (la cabeza). Candidatos: P2 → elige a P2. |
-| 59 | 13 | TRANS |  | Despachador (cambio de contexto) | P2: LISTO · cola listos [P2] | P2: EJECUTANDO · CPU=P2 · cola listos [] | T2: P2 LISTO → EJECUTANDO | Despacho: (1) el contexto del proceso saliente ya quedó guardado en su PCB; (2) carga el contexto de P2 desde su PCB (PC=2, PTBR → tabla de páginas de P2); (3) cambia el bit de modo a usuario; (4) salta a la instrucción PC=2. Quantum asignado: 4. |
+| 59 | 13 | TRANS |  | Despachador (cambio de contexto) | P2: LISTO · cola listos [P2] | P2: EJECUTANDO · CPU=P2 · cola listos [] | T2: P2 LISTO → EJECUTANDO | Despacho: (1) P3 finalizó, así que no hay un contexto que deba reanudarse; (2) carga el contexto de P2 desde su PCB (PC=2, PTBR → tabla de páginas de P2); (3) cambia el bit de modo a usuario; (4) salta a la instrucción PC=2. Quantum asignado: 4. |
 | 60 | 14 | EXEC |  | CPU | P2: PC=2 | P2: PC=3 |  | Ejecuta cpu:0. MMU: VA=0 → p=0, d=0 · marco 1 → PA=4096 (0x1000); uso del marco = t14. |
 | 61 | 14 | INT | 23 | Ctrl. de interrupciones | IRR={IRQ0, IRQ14} · CPU=P2 | IRQ0 → ISR timer; P2 continúa |  | Timer: P2 lleva 1/4 del quantum; no se agota y la ISR retorna al mismo proceso (sin cambio de proceso); IRQ14 espera en el IRR (IF=0 durante la ISR). [INT #23] |
 | 62 | 14 | INT | 24 | Ctrl. de interrupciones | IRQ14 pendiente; llegó el EOI de IRQ0 | IRQ14 → ISR de fin de E/S/DMA |  | El disco avisa que terminó la transferencia DMA de la página de P1. [INT #24] |
@@ -105,7 +105,7 @@ Generada con `python docs/herramientas/exportar_traza.py` a partir de `escenario
 | 72 | 17 | MEM | 27 | Gestor de memoria | M1:P2.0 | M1:libre |  | P2 terminó: el SO libera los recursos asignados; M1 queda libre. |
 | 73 | 17 | INT | 28 | Ctrl. de interrupciones | IRR={IRQ0} · CPU libre | IRQ0 → ISR timer; sin proceso en CPU |  | Timer: no hay proceso en CPU en este instante; la interrupción se atribuye al Sistema. [INT #28] |
 | 74 | 17 | PLAN |  | Planificador de corto plazo (RR) | cola listos [P1] | elegido: P1 |  | Momento de planificación 5 · P2 finalizó. Criterio: orden de llegada a la cola (la cabeza). Candidatos: P1 → elige a P1. |
-| 75 | 17 | TRANS |  | Despachador (cambio de contexto) | P1: LISTO · cola listos [P1] | P1: EJECUTANDO · CPU=P1 · cola listos [] | T2: P1 LISTO → EJECUTANDO | Despacho: (1) el contexto del proceso saliente ya quedó guardado en su PCB; (2) carga el contexto de P1 desde su PCB (PC=4, PTBR → tabla de páginas de P1); (3) cambia el bit de modo a usuario; (4) salta a la instrucción PC=4. Quantum asignado: 4. |
+| 75 | 17 | TRANS |  | Despachador (cambio de contexto) | P1: LISTO · cola listos [P1] | P1: EJECUTANDO · CPU=P1 · cola listos [] | T2: P1 LISTO → EJECUTANDO | Despacho: (1) P2 finalizó, así que no hay un contexto que deba reanudarse; (2) carga el contexto de P1 desde su PCB (PC=4, PTBR → tabla de páginas de P1); (3) cambia el bit de modo a usuario; (4) salta a la instrucción PC=4. Quantum asignado: 4. |
 | 76 | 18 | EXEC |  | CPU | P1: PC=4 | P1: PC=5 |  | Ejecuta cpu:1. MMU: VA=4096 → p=1, d=0 · marco 0 → PA=0 (0x0); uso del marco = t18. REINTENTO de la instrucción que falló en t=11. |
 | 77 | 18 | INT | 29 | Ctrl. de interrupciones | IRR={IRQ0} · CPU=P1 | IRQ0 → ISR timer; P1 continúa |  | Timer: P1 lleva 1/4 del quantum; no se agota y la ISR retorna al mismo proceso (sin cambio de proceso). [INT #29] |
 | 78 | 19 | EXEC |  | CPU | P1: PC=5 | P1: PC=6 |  | Ejecuta cpu:1. MMU: VA=4096 → p=1, d=0 · marco 0 → PA=0 (0x0); uso del marco = t19. |

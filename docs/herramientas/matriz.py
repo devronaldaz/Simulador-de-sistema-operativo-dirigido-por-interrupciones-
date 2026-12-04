@@ -16,7 +16,9 @@ from simulador import Simulador, cargar_escenario, resumen  # noqa: E402
 
 
 def correr(escenario: str, **cfg) -> dict:
-    return resumen(Simulador(cargar_escenario(RAIZ / "escenarios" / escenario, **cfg)).ejecutar())
+    carpetas = (RAIZ / "escenarios", RAIZ / "pruebas" / "escenarios")
+    ruta = next(c / escenario for c in carpetas if (c / escenario).exists())
+    return resumen(Simulador(cargar_escenario(ruta, **cfg)).ejecutar())
 
 
 def fmt(x) -> str:
@@ -63,17 +65,6 @@ def tabla_memoria() -> list[str]:
     return filas
 
 
-def tabla_contigua() -> list[str]:
-    filas = ["| Ajuste | Rechazos por memoria | Fragmentación externa final | Espera prom. | Retorno prom. | Ticks |",
-             "|---|--:|--:|--:|--:|--:|"]
-    for ajuste in ("primer", "mejor", "peor", "siguiente"):
-        r = correr("m2_memoria_contigua.json", ajuste=ajuste)
-        m = r["memoria"]
-        filas.append(f"| {ajuste} | {m['rechazos_por_memoria']} | {fmt(m['fragmentacion_externa'])} "
-                     f"| {fmt(r['promedios']['espera'])} | {fmt(r['promedios']['retorno'])} | {r['ticks']} |")
-    return filas
-
-
 def tabla_timer() -> list[str]:
     filas = ["| Período del timer | Quantum | IRQ0 | Interrupciones | Cambios ctx | Espera prom. | Resultados A/B/C/D |",
              "|--:|--:|--:|--:|--:|--:|---|"]
@@ -82,17 +73,6 @@ def tabla_timer() -> list[str]:
         t = r["timer_resultados"]
         filas.append(f"| {periodo} | {q} | {r['interrupciones_timer']} | {r['interrupciones']} | {r['cambios_contexto']} "
                      f"| {fmt(r['promedios']['espera'])} | {t['A']}/{t['B']}/{t['C']}/{t['D']} |")
-    return filas
-
-
-def tabla_cpus() -> list[str]:
-    filas = ["| CPU | Ticks | Uso de CPU | Throughput | Espera prom. | Retorno prom. | Cambios ctx | Migraciones | IRQ0 |",
-             "|--:|--:|--:|--:|--:|--:|--:|--:|--:|"]
-    for cpus in (1, 2, 3, 4):
-        r = correr("c1_varias_cpu.json", cpus=cpus)
-        p = r["promedios"]
-        filas.append(f"| {cpus} | {r['ticks']} | {fmt(r['uso_cpu'])} % | {fmt(r['throughput'])} | {fmt(p['espera'])} "
-                     f"| {fmt(p['retorno'])} | {r['cambios_contexto']} | {r['migraciones']} | {r['interrupciones_timer']} |")
     return filas
 
 
@@ -135,29 +115,16 @@ def main() -> None:
         "",
         *tabla_memoria(),
         "",
-        "## 3. Memoria contigua",
-        "",
-        "Escenario `m2_memoria_contigua.json` (como el ejemplo del profesor: región del SO y procesos de distinto tamaño).",
-        "",
-        *tabla_contigua(),
-        "",
-        "## 4. Temporizador y quantum",
+        "## 3. Temporizador y quantum",
         "",
         "Escenario `e1_tres_procesos_rr4.json`.",
         "",
         *tabla_timer(),
         "",
-        "## 5. Varias CPU",
-        "",
-        "Escenario `c1_varias_cpu.json` (seis procesos, cola de listos global). Con más CPU baja el tiempo total, pero "
-        "llega un punto en que no hay trabajo para todas y el uso por procesador cae.",
-        "",
-        *tabla_cpus(),
-        "",
-        "## 6. Planificador de mediano plazo",
+        "## 4. Planificador de mediano plazo",
         "",
         "`p10`: tres procesos que necesitan dos páginas cada uno y solo hay tres marcos; el mediano plazo suspende "
-        "para que la demanda D quepa. `p11`: memoria contigua; suspende a un proceso bloqueado para admitir a otro.",
+        "para que la demanda D quepa. `p11`: solo se admiten dos procesos; suspende a uno bloqueado para admitir a otro.",
         "",
         *tabla_mediano(),
         "",

@@ -26,12 +26,14 @@ class Bitacora:
         self.int_actual: int | None = None   # interrupción cuya ISR está en curso
 
     def registrar(self, tipo: TipoPaso, componente: str, antes: str, despues: str, causa: str,
-                  transicion: dict[str, str] | None = None) -> EntradaBitacora:
+                  transicion: dict[str, str] | None = None,
+                  detalle: dict[str, Any] | None = None) -> EntradaBitacora:
         entrada = EntradaBitacora(
             paso=len(self.pasos) + 1, tick=self.sim.tick, tipo_paso=tipo, componente=componente,
             int_id=self.int_actual, antes=antes, despues=despues, causa=causa,
             contadores=self.sim.contador.instantanea(), transicion=transicion,
-            int_tipo=self.sim.contador.ultimo_tipo if tipo == TipoPaso.INT else None, vista=self.vista())
+            int_tipo=self.sim.contador.ultimo_tipo if tipo == TipoPaso.INT else None, detalle=detalle,
+            vista=self.vista())
         self.pasos.append(entrada)
         return entrada
 
@@ -46,7 +48,7 @@ class Bitacora:
             "espera": p.tiempo_en_estado[Estado.LISTO], "llegada": p.llegada,
             "interrupciones": sum(sim.contador.por_proceso[p.pid].values()),
             "cambios_contexto": p.cambios_contexto, "operaciones_es": p.operaciones_es,
-            "base": p.base, "limite": p.limite, "senal_pendiente": p.senal_pendiente,
+            "senal_pendiente": p.senal_pendiente,
             "motivo": p.motivo_ultimo_cambio, "motivo_fin": p.motivo_fin,
         }
 
@@ -68,6 +70,8 @@ class Bitacora:
             "quantum": self._quantum(actual),
             "listos": [p.pid for p in sim.procesos.listos],
             "nuevos": [p.pid for p in sim.procesos.cola_nuevos],
+            "admitidos": sim.procesos.admitidos(),
+            "momentos": list(sim.procesos.momentos),
             "suspendidos": [p.pid for p in sim.procesos.suspendidos],
             "imr": sorted(sim.controlador.imr) if hasattr(sim, "controlador") else [],
             "disco": [{"pid": d.pid, "tipo": d.tipo, "fin": d.fin} for d in sim.disco.peticiones],
@@ -78,6 +82,7 @@ class Bitacora:
             "tlb": [(f"{c.nombre}: " if len(sim.cpus) > 1 else "") + f"{pid}.{pag}"
                     for c, tlb in zip(sim.cpus, getattr(mem, "tlbs", [])) for pid, pag in tlb],
             "mmu": mem.ultima_traduccion,
+            "traduccion": mem.traduccion and dict(mem.traduccion),
             "estados": {p.pid: p.estado.value for p in sim.procesos.pcbs},
             "motivos": {p.pid: p.motivo_ultimo_cambio for p in sim.procesos.pcbs},
             "pcb": {p.pid: self._pcb(p) for p in sim.procesos.pcbs},
@@ -106,7 +111,7 @@ class Bitacora:
             return valor
         esc = self.sim.escenario
         return limpiar({
-            "version": "2.0",
+            "version": "3.0",
             "escenario": esc.nombre,
             "config": asdict(esc.config),
             "planificador": self.sim.planificador.nombre,
@@ -115,6 +120,12 @@ class Bitacora:
             "estados": [e.value for e in Estado],
             "transiciones": [{"id": i, "de": de.value, "a": a.value, "rotulo": r}
                              for (de, a), (i, r) in TRANSICIONES.items()],
+            "vectores": [{"tipo": e.tipo, "vector": e.vector, "nombre": e.nombre, "rutina": e.rutina.__name__,
+                          "clase": e.clase,
+                          "principal": e.principal, "descripcion": e.descripcion}
+                         for e in self.sim.ivt.entradas.values()],
+            # Páginas que usa cada proceso: con ellas el visor también muestra las ausentes (presente = 0).
+            "paginas": {p.pid: sorted({i.pagina for i in p.guion}) for p in self.sim.procesos.pcbs},
             "pasos": [asdict(p) for p in self.pasos],
             "instantaneas": self.instantaneas,
             "resumen": resumen,

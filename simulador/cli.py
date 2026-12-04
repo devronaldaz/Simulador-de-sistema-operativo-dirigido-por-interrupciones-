@@ -38,8 +38,8 @@ def construir_parser() -> argparse.ArgumentParser:
     g = ap.add_argument_group("sustituir la configuración del escenario (todas las opciones del JSON)")
     for nombre, opciones in OPCIONES.items():
         g.add_argument(f"--{nombre.replace('_', '-')}", dest=nombre, choices=sorted(opciones))
-    for nombre in ("quantum", "aging", "worst_time", "recolector_ticks", "grado_multiprogramacion", "marcos",
-                   "cpus", "marcos_so", "tamano_marco", "tlb", "periodo_timer", "memoria_total", "memoria_so", "ws_delta"):
+    for nombre in ("quantum", "aging", "recolector_ticks", "grado_multiprogramacion", "marcos",
+                   "marcos_so", "tamano_marco", "tlb", "periodo_timer", "ws_delta"):
         g.add_argument(f"--{nombre.replace('_', '-')}", dest=nombre, type=int)
     g.add_argument("--expropiativo", type=_bool, metavar="si|no")
     return ap

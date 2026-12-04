@@ -1,0 +1,13 @@
+{
+  "nombre": "MMU: guía del profesor, 0x1A3FF → 0x0B3FF",
+  "config": {
+    "planificador": "FCFS",
+    "marcos": 4,
+    "marcos_so": 9,
+    "pagina_0_residente_al_admitir": false
+  },
+  "procesos": [
+    {"pid": "P1", "llegada": 0,
+      "guion": ["cpu:@98304", "cpu:@102400", "cpu:@106496", "cpu:@110592", "cpu:@107519", "exit:27"]}
+  ]
+}

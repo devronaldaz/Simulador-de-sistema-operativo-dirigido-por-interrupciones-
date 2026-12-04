@@ -11,7 +11,7 @@ import math
 import re
 from dataclasses import dataclass, field, fields
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 from .memoria.reemplazo import POLITICAS
 from .modelos import PCB, Instruccion
@@ -22,16 +22,14 @@ OPCIONES = {
     "planificador": set(ALGORITMOS),
     "reemplazo": set(POLITICAS),
     "prioridad": {"off", "fija", "dinamica"},
-    "worst_time_modo": {"rechazar", "truncar", "cota_sjf", "defecto"},
     "politica_zombie": {"inmediata", "recolector"},
-    "mmu": {"paginada", "contigua"},
-    "ajuste": {"primer", "mejor", "peor", "siguiente"},
     "alcance": {"global", "local"},
     "mediano_plazo": {"off", "on"},
 }
 EVENTOS = {"NMI", "KILL", "MASCARA", "DESMASCARA"}
 PID_VALIDO = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,11}")
 PID_RESERVADOS = {"SO", "SISTEMA", "INIT"}
+TAMANO_MARCO_MIN = 16
 MAX_PROCESOS = 50
 MAX_INSTRUCCIONES = 5000      # en total: cada paso guarda una vista completa del sistema
 
@@ -49,30 +47,24 @@ class Config:
     prioridad: str = "off"                   # off | fija | dinamica (se combina con cualquier algoritmo)
     aging: int = 0                           # ticks en LISTO para mejorar 1 nivel de prioridad (0 = sin aging)
     # --- tiempos ---
-    worst_time: int = 0                      # tope de ráfaga (0 = sin tope)
-    worst_time_modo: str = "rechazar"        # rechazar | truncar | cota_sjf | defecto
     periodo_timer: int = 1
     latencia_read: int = 4
     latencia_fallo: int = 3
     latencia_swap: int = 2                   # E/S extra al desalojar una página modificada
     # --- procesos ---
     politica_zombie: str = "inmediata"       # inmediata | recolector
-    recolector_ticks: int = 3                # ticks que un proceso permanece zombie
+    recolector_ticks: int = 1                # ticks que un proceso permanece zombie
     grado_multiprogramacion: int = 0         # máximo de procesos admitidos (0 = sin límite)
     mediano_plazo: str = "off"               # off | on (suspender y reanudar procesos)
-    cpus: int = 1                            # procesadores (cola de listos global)
-    # --- memoria ---
-    mmu: str = "paginada"                    # paginada | contigua
-    marcos: int = 3                          # marcos para procesos (paginada)
+    cpus: ClassVar[int] = 1                  # fijo, no es un parámetro: el simulador usa una sola CPU
+    # --- memoria (paginada) ---
+    marcos: int = 3                          # marcos para procesos
     marcos_so: int = 0                       # marcos reservados para el SO al inicio de la memoria
-    tamano_marco: int = 4096                 # bytes por marco / página
+    tamano_marco: int = 4096                 # bytes por marco / página (potencia de 2)
     reemplazo: str = "LRU"                   # LRU | FIFO | OPTIMO | CLOCK
     alcance: str = "global"                  # global | local
     pagina_0_residente_al_admitir: bool = True
     tlb: int = 0                             # entradas de la TLB (0 = sin TLB)
-    memoria_total: int = 65536               # bytes (contigua)
-    memoria_so: int = 8192                   # bytes reservados al SO (contigua)
-    ajuste: str = "primer"                   # primer | mejor | peor | siguiente (contigua)
     ws_delta: int = 6                        # ventana del conjunto de trabajo
     # --- tiempos de acceso para el EAT (Sesión 8) ---
     ma_ns: int = 100
@@ -124,17 +116,25 @@ def parsear_instruccion(texto: str, tamano_marco: int = 4096) -> Instruccion:
     return Instruccion(partes[0], pagina, nombre, desplazamiento)
 
 
-def guion_desde_burst(burst: int, paginas: int, es: list[int]) -> list[str]:
+def guion_desde_burst(burst: int, paginas: int, es: list[int], tamano_marco: int = 4096,
+                      tamano: int | None = None) -> list[str]:
     """Notación corta: genera un guion de `burst` ticks de CPU repartidos en `paginas` páginas.
 
     `es` lista los ticks de su ráfaga tras los cuales el proceso hace una lectura de disco.
+    Las instrucciones son consecutivas (4 bytes cada una) dentro de su página, para que la MMU
+    traduzca direcciones con desplazamiento.
     """
+    def direccion(k: int) -> str:
+        pagina = k * paginas // burst
+        bytes_en_pagina = min(tamano_marco, (tamano or paginas * tamano_marco) - pagina * tamano_marco)
+        return f"@{pagina * tamano_marco + 4 * k % bytes_en_pagina}"
+
     guion = []
     for k in range(burst - 1):
-        guion.append(f"cpu:{k * paginas // burst}")
+        guion.append(f"cpu:{direccion(k)}")
         if k + 1 in es:
-            guion.append(f"read:{k * paginas // burst}")
-    guion.append(f"exit:{(burst - 1) * paginas // burst}")
+            guion.append(f"read:{direccion(k)}")
+    guion.append(f"exit:{direccion(burst - 1)}")
     return guion
 
 
@@ -159,16 +159,16 @@ def _validar_config(cfg: Config) -> None:
         if not isinstance(valor, str) or valor not in opciones:
             raise ErrorEscenario(f"{nombre} = '{valor}' no válido; use {sorted(opciones)}")
     for nombre in ("quantum", "marcos", "periodo_timer", "latencia_read", "latencia_fallo", "tamano_marco",
-                   "recolector_ticks", "ws_delta", "memoria_total", "max_ticks", "ma_ns", "trpf_ns"):
+                   "recolector_ticks", "ws_delta", "max_ticks", "ma_ns", "trpf_ns"):
         _entero(getattr(cfg, nombre), f"'{nombre}'", 1)
-    for nombre in ("aging", "worst_time", "grado_multiprogramacion", "marcos_so", "tlb", "latencia_swap",
-                   "memoria_so", "tlb_ns"):
+    for nombre in ("aging", "grado_multiprogramacion", "marcos_so", "tlb", "latencia_swap",
+                   "tlb_ns"):
         _entero(getattr(cfg, nombre), f"'{nombre}'", 0)
-    _entero(cfg.cpus, "'cpus'", 1, 8)
     _entero(cfg.marcos + cfg.marcos_so, "el total de marcos", 1, 1024)
     _entero(cfg.max_ticks, "'max_ticks'", 1, 20_000)
-    if cfg.memoria_so >= cfg.memoria_total:
-        raise ErrorEscenario("'memoria_so' debe ser menor que 'memoria_total'")
+    if cfg.tamano_marco < TAMANO_MARCO_MIN or cfg.tamano_marco & (cfg.tamano_marco - 1):
+        raise ErrorEscenario(f"'tamano_marco' debe ser una potencia de 2 desde {TAMANO_MARCO_MIN} (por ejemplo, 4096): "
+                             "así la MMU separa la página y el desplazamiento por bits")
     if not isinstance(cfg.pagina_0_residente_al_admitir, bool):
         raise ErrorEscenario("'pagina_0_residente_al_admitir' debe ser true o false")
     if cfg.expropiativo is not None and not isinstance(cfg.expropiativo, bool):
@@ -224,10 +224,7 @@ def desde_dict(datos: dict[str, Any], **sobrescribir: Any) -> Escenario:
             textos = _lista(p["guion"], f"{pid}: el guion", str)
         else:                                         # notación corta: burst y tamaño
             if burst is None:
-                if cfg.worst_time and cfg.worst_time_modo == "defecto":
-                    burst = cfg.worst_time
-                else:
-                    raise ErrorEscenario(f"{pid}: falta el burst-time (o un 'guion' en el JSON)")
+                raise ErrorEscenario(f"{pid}: falta el burst-time (o un 'guion' en el JSON)")
             _entero(burst, f"{pid}: el burst", 1, MAX_INSTRUCCIONES)
             paginas = max(1, math.ceil(tamano / cfg.tamano_marco)) if tamano else 1
             es = p.get("es", [])
@@ -238,7 +235,7 @@ def desde_dict(datos: dict[str, Any], **sobrescribir: Any) -> Escenario:
                 if x >= burst:
                     raise ErrorEscenario(f"{pid}: la E/S tras el tick {x} no cabe en un burst de {burst} "
                                          f"(use valores de 1 a {burst - 1})")
-            textos = guion_desde_burst(burst, paginas, es)
+            textos = guion_desde_burst(burst, paginas, es, cfg.tamano_marco, tamano)
         guion = [parsear_instruccion(i, cfg.tamano_marco) for i in textos]
         if not guion or guion[-1].op not in ("exit", "div0"):
             raise ErrorEscenario(f"el guion de {pid} debe terminar en exit o div0")

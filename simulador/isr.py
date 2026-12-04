@@ -16,8 +16,10 @@ if TYPE_CHECKING:
 CI = "Ctrl. de interrupciones"
 
 
-def _int(sim: "Simulador", intr: Interrupcion, antes: str, despues: str, causa: str) -> None:
-    sim.bitacora.registrar(TipoPaso.INT, CI, antes, despues, f"{causa} {intr.etiqueta}")
+def _int(sim: "Simulador", intr: Interrupcion, antes: str, despues: str, causa: str,
+         detalle: dict | None = None) -> None:
+    sim.bitacora.registrar(TipoPaso.INT, CI, antes, despues, f"{causa} {intr.etiqueta}",
+                           detalle={"interrupcion": {"pid": intr.pid, "vector": intr.vector}, **(detalle or {})})
 
 
 # ---------------------------------------------------------------------------
@@ -73,7 +75,8 @@ def isr_timer(sim: "Simulador", intr: Interrupcion) -> None:
                       f"{plan.describir(p)} tiene más prioridad que el mejor de la cola, {plan.describir(mejor)}")
             sim.bitacora.registrar(TipoPaso.SCHED, "Planificador", f"CPU={p.pid} · quantum agotado",
                 f"CPU={p.pid} · quantum renovado (sin cambio)",
-                f"Como {motivo}, el planificador decide NO cambiar de proceso y renueva el quantum de {p.pid}.")
+                f"Como {motivo}, el planificador decide NO cambiar de proceso y renueva el quantum de {p.pid}.",
+                detalle={"sin_cambio": {"pid": p.pid, "momentos": list(sim.procesos.momentos)}})
             return
         sim.expropiaciones += 1
         siguiente = mejor.pid
@@ -138,7 +141,8 @@ def isr_disco(sim: "Simulador", intr: Interrupcion) -> None:
     p = sim.procesos.pcb(pet.pid)
     que = "la lectura pedida por" if pet.tipo == "read" else "la transferencia DMA de la página de"
     _int(sim, intr, "IRQ14 pendiente; llegó el EOI de IRQ0" if intr.datos["tras_timer"] else "IRQ14 en el IRR",
-         "IRQ14 → ISR de fin de E/S/DMA", f"El disco avisa que terminó {que} {p.pid}.")
+         "IRQ14 → ISR de fin de E/S/DMA", f"El disco avisa que terminó {que} {p.pid}.",
+         {"fallo": {"pid": p.pid, "pagina": pet.pagina, "etapa": "irq"}} if pet.tipo == "pagina" else None)
     if pet.tipo == "pagina":
         sim.memoria.completar_carga(pet)
         causa = (f"Fin de E/S/DMA (IRQ14): la página {pet.pagina} de {p.pid} ya está en memoria; "
@@ -160,7 +164,8 @@ def isr_disco(sim: "Simulador", intr: Interrupcion) -> None:
         razon = "no expropia cuando un proceso pasa a listos" if not plan.expropiativo else \
                 f"no expropia porque {plan.describir(p)} no es mejor que {plan.describir(actual)}"
         sim.bitacora.registrar(TipoPaso.SCHED, "Planificador", f"CPU={actual.pid}", f"CPU={actual.pid} (sin cambio)",
-            f"{plan.nombre} {razon}: {actual.pid} conserva la CPU{resto}. Interrupción atendida sin cambio de proceso.")
+            f"{plan.nombre} {razon}: {actual.pid} conserva la CPU{resto}. Interrupción atendida sin cambio de proceso.",
+            detalle={"sin_cambio": {"pid": actual.pid, "momentos": list(sim.procesos.momentos)}})
 
 
 # ---------------------------------------------------------------------------
@@ -208,7 +213,8 @@ def isr_fallo_pagina(sim: "Simulador", intr: Interrupcion) -> None:
     p.fallos_seguidos += 1
     _int(sim, intr, f"{p.pid} ejecuta {intr.datos['instruccion']} (PC={p.pc})", "Vector 14 → ISR de fallo de página",
          f"Excepción síncrona (fault): {intr.datos['mmu']}. La instrucción no se completa y PC={p.pc} se conserva "
-         f"para reintentarla. Pasos: validar → obtener marco → cargar → reanudar.")
+         f"para reintentarla. Pasos: validar → obtener marco → cargar → reanudar.",
+         {"fallo": {"pid": p.pid, "pagina": pagina, "etapa": "detectado"}})
     if sim.memoria.resolver_fallo(p, pagina):
         sim.procesos.bloquear(p, f"Fallo de página en {p.pid}.{pagina}: {p.pid} debe esperar a que el DMA cargue "
                                  "la página (evento de E/S).", espera="página")
@@ -232,14 +238,6 @@ def isr_proteccion(sim: "Simulador", intr: Interrupcion) -> None:
     _int(sim, intr, f"{p.pid} ejecuta {intr.datos['instruccion']}", "Vector 13 → ISR de violación de protección",
          f"Excepción síncrona: {intr.datos['mmu']}.")
     sim.procesos.terminar(p, f"Violación de protección: {p.pid} intentó acceder fuera de su espacio de direcciones.")
-
-
-def isr_worst_time(sim: "Simulador", intr: Interrupcion) -> None:
-    p = sim.procesos.pcb(intr.pid)
-    wt = sim.config.worst_time
-    _int(sim, intr, f"{p.pid}: {intr.datos['usado']} ticks de CPU", "Worst time → ISR de tope de ráfaga",
-         f"{p.pid} alcanzó el worst time ({wt} ticks de CPU) sin terminar su ráfaga ({p.burst_total}).")
-    sim.procesos.terminar(p, f"Worst time excedido: el SO corta a {p.pid} al llegar a {wt} ticks de CPU.")
 
 
 def isr_senal(sim: "Simulador", intr: Interrupcion) -> None:

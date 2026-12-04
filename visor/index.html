@@ -18,7 +18,7 @@
       <svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg>
       <div>
         <h1>Simulador de SO dirigido por interrupciones</h1>
-        <p class="sub">Gestión de procesos y gestión de memoria · SI421U · UNI-FIIS</p>
+        <p class="sub">Procesos, interrupciones y MMU · SI421U · UNI-FIIS</p>
       </div>
     </div>
     <div class="cabecera-acciones">
@@ -59,15 +59,11 @@
         </table>
       </div>
       <button id="anadir-proceso" class="boton secundario">+ Añadir proceso</button>
-      <p class="nota"><b>E/S:</b> después de cuántos ticks de su burst el proceso lee del disco y se bloquea. Debe ser
-        menor que el burst; si son varias, sepárelas con comas. Déjelo vacío si no hace E/S.</p>
-      <p class="nota" id="nota-predefinidos" hidden><b>Predefinido:</b> el proceso repite una secuencia fija del ejemplo;
-        su burst y su E/S son aproximados. <b>Editar</b> permite cambiarlos, pero el proceso ya no repetirá esa secuencia
-        (por ejemplo, una división entre cero). Para recuperarla, pulse <b>Restablecer</b>.</p>
     </section>
 
     <section class="bloque">
-      <div class="bloque-titulo"><span class="numero">2</span><h2>Gestión de procesos: elija el tipo de planificación</h2></div>
+      <div class="bloque-titulo"><span class="numero">2</span><h2>Planificación</h2></div>
+      <h3>Corto plazo: algoritmo del scheduler</h3>
       <div class="tarjetas" id="tarjetas-planificador"></div>
       <div class="fila-campos con-ayuda">
         <label>Quantum (ticks) <input type="number" id="quantum" min="1">
@@ -82,52 +78,49 @@
         <label>Aging (ticks) <input type="number" id="aging" min="0">
           <small>Cada cuántos ticks de espera mejora su prioridad. 0 = desactivado.</small></label>
       </div>
-      <details class="avanzado" id="avanzado">
-        <summary>Opciones avanzadas de procesos</summary>
-        <div class="fila-campos">
-          <label>Periodo del timer (ticks) <input type="number" id="periodo_timer" min="1"></label>
-          <label>Grado de multiprogramación (0 = sin límite) <input type="number" id="grado_multiprogramacion" min="0"></label>
-          <label>Planificador de mediano plazo
-            <select id="mediano_plazo"><option value="off">desactivado</option>
-              <option value="on">activado (suspender y reanudar)</option></select>
-          </label>
-          <label>Número de CPU <input type="number" id="cpus" min="1" max="8"></label>
-          <label>Worst time (0 = no) <input type="number" id="worst_time" min="0"></label>
-          <label>Si excede el worst time
-            <select id="worst_time_modo"><option value="rechazar">rechazar</option><option value="truncar">truncar</option>
-              <option value="cota_sjf">cota para SJF</option><option value="defecto">burst por defecto</option></select>
-          </label>
-          <label>Al terminar
-            <select id="politica_zombie"><option value="inmediata">liberar de inmediato</option><option value="recolector">pasar por ZOMBIE</option></select>
-          </label>
-          <label>Ticks como zombie <input type="number" id="recolector_ticks" min="1"></label>
-        </div>
-      </details>
+      <h3>Largo plazo, mediano plazo y fin del proceso</h3>
+      <div class="fila-campos con-ayuda">
+        <label>Largo plazo: máximo de procesos <input type="number" id="grado_multiprogramacion" min="0">
+          <small>Grado de multiprogramación: cuántos se admiten a la vez. 0 = sin límite.</small></label>
+        <label>Mediano plazo
+          <select id="mediano_plazo"><option value="off">desactivado</option>
+            <option value="on">activado (suspender y reanudar)</option></select>
+          <small>Saca de memoria a un proceso bloqueado para admitir a otro. Para verlo, limite los procesos en el largo plazo.</small></label>
+        <label>Al terminar un proceso
+          <select id="politica_zombie"><option value="inmediata">liberar de inmediato</option><option value="recolector">pasar por ZOMBIE</option></select>
+          <small>En ZOMBIE ya no ejecuta, pero en el simulador conserva su PCB y su memoria hasta que init lo recoge.</small></label>
+        <label>Ticks como ZOMBIE <input type="number" id="recolector_ticks" min="1">
+          <small>Cuánto tarda init en recogerlo.</small></label>
+      </div>
     </section>
 
     <section class="bloque">
-      <div class="bloque-titulo"><span class="numero">3</span><h2>Gestión de memoria</h2></div>
-      <div class="tarjetas dos" id="tarjetas-mmu"></div>
-      <div data-mmu="paginada">
-        <h3>Algoritmo de reemplazo de páginas</h3>
-        <div class="tarjetas" id="tarjetas-reemplazo"></div>
-        <div class="fila-campos">
-          <label>Marcos para procesos <input type="number" id="marcos" min="1"></label>
-          <label>Marcos del SO <input type="number" id="marcos_so" min="0"></label>
-          <label>Tamaño de marco (B) <input type="number" id="tamano_marco" min="1"></label>
-          <label>Alcance <select id="alcance"><option value="global">global</option><option value="local">local</option></select></label>
-          <label>Entradas de TLB (0 = sin TLB) <input type="number" id="tlb" min="0"></label>
-        </div>
-      </div>
-      <div data-mmu="contigua" hidden>
-        <h3>Algoritmo de ubicación (ajuste)</h3>
-        <div class="tarjetas" id="tarjetas-ajuste"></div>
-        <div class="fila-campos">
-          <label>Memoria total (B) <input type="number" id="memoria_total" min="1"></label>
-          <label>Memoria del SO (B) <input type="number" id="memoria_so" min="0"></label>
-        </div>
+      <div class="bloque-titulo"><span class="numero">3</span><h2>MMU y memoria paginada</h2></div>
+      <div class="fila-campos con-ayuda">
+        <label>Tamaño de página y de marco
+          <select id="tamano_marco"></select>
+          <small>Potencia de 2: con 4096 B = 2¹², el offset ocupa 12 bits.</small></label>
+        <label>Marcos para procesos <input type="number" id="marcos" min="1">
+          <small>Si no quedan marcos libres, hay que reemplazar una página.</small></label>
+        <label>Marcos del SO <input type="number" id="marcos_so" min="0">
+          <small>Marcos iniciales reservados para el sistema operativo.</small></label>
       </div>
     </section>
+
+    <details class="bloque avanzado ampliacion" id="ampliacion">
+      <summary><span class="ampliacion-titulo">Ampliación</span>
+        <span class="nota">Opcional: periodo del timer, reemplazo de páginas y TLB</span></summary>
+      <h3>Timer</h3>
+      <div class="fila-campos">
+        <label>Periodo del timer (ticks) <input type="number" id="periodo_timer" min="1"></label>
+      </div>
+      <h3>Reemplazo de páginas (solo actúa si no quedan marcos libres) y TLB</h3>
+      <div class="tarjetas" id="tarjetas-reemplazo"></div>
+      <div class="fila-campos">
+        <label>Alcance del reemplazo <select id="alcance"><option value="global">global</option><option value="local">local</option></select></label>
+        <label>Entradas de TLB (0 = sin TLB) <input type="number" id="tlb" min="0"></label>
+      </div>
+    </details>
 
     <div class="iniciar">
       <div class="iniciar-texto">
@@ -175,12 +168,14 @@
 
     <div class="pestanas" role="tablist" aria-label="Vistas de la simulación">
       <button role="tab" id="tab-procesos" aria-controls="p-procesos" data-pestana="procesos" class="activa">Procesos</button>
-      <button role="tab" id="tab-linea" aria-controls="p-linea" data-pestana="linea">Línea de tiempo</button>
-      <button role="tab" id="tab-pcb-tab" aria-controls="p-pcb-tab" data-pestana="pcb-tab">PCB</button>
-      <button role="tab" id="tab-historial" aria-controls="p-historial" data-pestana="historial">Historial</button>
-      <button role="tab" id="tab-memoria" aria-controls="p-memoria" data-pestana="memoria">Memoria</button>
-      <button role="tab" id="tab-ints" aria-controls="p-ints" data-pestana="ints">Interrupciones y métricas</button>
-      <button role="tab" id="tab-bitacora" aria-controls="p-bitacora" data-pestana="bitacora">Bitácora</button>
+      <button role="tab" id="tab-despacho" aria-controls="p-despacho" data-pestana="despacho">Scheduler y dispatcher</button>
+      <button role="tab" id="tab-ints" aria-controls="p-ints" data-pestana="ints">Interrupciones</button>
+      <button role="tab" id="tab-mmu" aria-controls="p-mmu" data-pestana="mmu">MMU</button>
+      <span class="separador" aria-hidden="true">Detalles</span>
+      <button role="tab" id="tab-linea" aria-controls="p-linea" data-pestana="linea" class="detalle">Línea de tiempo</button>
+      <button role="tab" id="tab-pcb-tab" aria-controls="p-pcb-tab" data-pestana="pcb-tab" class="detalle">PCB</button>
+      <button role="tab" id="tab-historial" aria-controls="p-historial" data-pestana="historial" class="detalle">Historial y métricas</button>
+      <button role="tab" id="tab-bitacora" aria-controls="p-bitacora" data-pestana="bitacora" class="detalle">Bitácora</button>
     </div>
 
     <section class="panel" role="tabpanel" aria-labelledby="tab-procesos" id="p-procesos">
@@ -190,17 +185,81 @@
           <svg id="svg-estados" viewBox="0 0 800 380" role="img" aria-label="Mapa de estados de los procesos"></svg>
           <div id="porque" class="porque"></div>
         </div>
+        <div class="columna">
+          <div class="caja compacta">
+            <h2>Memoria por frames</h2>
+            <div class="tabla" id="caja-frames"><table id="frames"></table></div>
+          </div>
+          <div class="caja">
+            <h2>Dónde está cada proceso</h2>
+            <div id="colas" class="flujo"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" role="tabpanel" aria-labelledby="tab-despacho" id="p-despacho" hidden>
+      <div class="caja">
+        <h2>1. Cuándo actúa el scheduler <span class="nota" id="momentos-cuando"></span></h2>
+        <ol id="momentos" class="momentos"></ol>
+        <p class="nota">En 1 y 5 el proceso deja libre la CPU. Si el scheduler actúa en 2, 3 o 4, puede quitarle la CPU a
+          un proceso: es <b>expropiativo</b>.</p>
+      </div>
+      <div class="fila mitades">
+        <div class="caja" id="caja-scheduler">
+          <h2>2. El scheduler elige <span class="nota" id="scheduler-cuando"></span></h2>
+          <div id="scheduler"></div>
+        </div>
+        <div class="caja" id="caja-dispatcher">
+          <h2>3. El dispatcher entrega la CPU <span class="nota" id="dispatcher-cuando"></span></h2>
+          <div id="dispatcher"></div>
+        </div>
+      </div>
+      <div class="caja">
+        <h2>Los tres planificadores</h2>
+        <div id="plazos" class="plazos"></div>
+      </div>
+    </section>
+
+    <section class="panel" role="tabpanel" aria-labelledby="tab-ints" id="p-ints" hidden>
+      <div class="fila">
         <div class="caja">
-          <h2>Flujo de la CPU</h2>
-          <div id="flujo" class="flujo"></div>
-          <h3>Cola de espera del disco</h3><div id="disco"></div>
+          <h2>Qué ocurrió <span class="nota" id="int-cuando"></span></h2>
+          <div id="int-actual"></div>
+        </div>
+        <div class="caja"><h2>Interrupciones contadas</h2><div id="interrupciones"></div></div>
+      </div>
+      <div class="caja"><h2>Interrupciones por proceso y tipo</h2><div class="tabla"><table id="ints-proceso"></table></div></div>
+    </section>
+
+    <section class="panel" role="tabpanel" aria-labelledby="tab-mmu" id="p-mmu" hidden>
+      <div class="fila mitades">
+        <div class="caja" id="caja-traduccion">
+          <h2>De dirección virtual a física <span class="nota" id="mmu-cuando"></span></h2>
+          <div id="mmu"></div>
+        </div>
+        <div class="caja">
+          <div class="titulo-selector"><h2>Tabla de páginas</h2>
+            <label><span class="solo-lector">Proceso</span><select id="proc-tabla"></select></label></div>
+          <div class="tabla"><table id="tabla-paginas"></table></div>
+          <div id="caja-tlb" hidden><h3>TLB</h3><div id="tlb"></div></div>
+        </div>
+      </div>
+      <div class="fila mitades">
+        <div class="caja" id="caja-fallo">
+          <h2>Fallo de página <span class="nota" id="fallo-cuando"></span></h2>
+          <ol id="fallo" class="etapas"></ol>
+        </div>
+        <div class="caja">
+          <h2>Mapa de memoria física <span class="nota" id="modo-memoria"></span></h2>
+          <div class="tabla"><table id="mapa"></table></div>
         </div>
       </div>
     </section>
 
     <section class="panel" role="tabpanel" aria-labelledby="tab-linea" id="p-linea" hidden>
       <div class="caja">
-        <h2>Línea de tiempo <span class="nota">(una fila por proceso; la última fila marca las interrupciones de cada tick; clic en una columna para ir a ese tick)</span></h2>
+        <h2>Línea de tiempo <span class="nota">(se llena al avanzar; debajo de cada proceso están sus interrupciones; haga clic en una letra para ver esa interrupción, o en una columna para ir a ese tick)</span></h2>
         <div id="linea" class="linea"></div>
         <div class="leyenda" id="leyenda"></div>
       </div>
@@ -219,29 +278,7 @@
         <p id="historial-resumen" class="sub"></p>
         <div class="tabla"><table id="historial"></table></div>
       </div>
-    </section>
-
-    <section class="panel" role="tabpanel" aria-labelledby="tab-memoria" id="p-memoria" hidden>
-      <div class="fila">
-        <div class="caja">
-          <h2>Mapa de memoria <span class="nota" id="modo-memoria"></span></h2>
-          <div class="tabla alto"><table id="mapa"></table></div>
-        </div>
-        <div class="caja">
-          <h2>MMU</h2>
-          <div id="mmu" class="mmu"></div>
-          <h3>Tabla de páginas de <select id="proc-tabla"></select></h3>
-          <div class="tabla"><table id="tabla-paginas"></table></div>
-          <h3>TLB</h3><div id="tlb"></div>
-        </div>
-      </div>
-    </section>
-
-    <section class="panel" role="tabpanel" aria-labelledby="tab-ints" id="p-ints" hidden>
-      <div class="fila tres">
-        <div class="caja"><h2>Interrupciones (R4)</h2><div id="interrupciones"></div></div>
-        <div class="caja"><h2>Métricas en vivo</h2><div id="metricas"></div></div>
-      </div>
+      <div class="caja"><h2>Métricas en vivo</h2><div id="metricas"></div></div>
     </section>
 
     <section class="panel" role="tabpanel" aria-labelledby="tab-bitacora" id="p-bitacora" hidden>

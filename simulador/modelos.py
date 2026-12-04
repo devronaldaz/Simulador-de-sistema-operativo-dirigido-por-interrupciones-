@@ -29,7 +29,6 @@ class TipoInt(str, Enum):
     FALLO_PAG = "FALLO_PAG"
     EXCEPCION = "EXCEPCION"
     NMI = "NMI"
-    WORST_TIME = "WORST_TIME"   # el proceso alcanzó su tope de ráfaga
     SENAL = "SENAL"             # señal kill
     PROTECCION = "PROTECCION"   # dirección fuera del espacio del proceso
 
@@ -38,7 +37,7 @@ class TipoPaso(str, Enum):
     """Clases de paso significativo de la bitácora (sección 4.7.3)."""
     INT = "INT"        # aceptación de una interrupción
     TRANS = "TRANS"    # cambio de estado de un proceso
-    MEM = "MEM"        # cambio en marcos, regiones o tablas de páginas
+    MEM = "MEM"        # cambio en marcos o tablas de páginas
     EXEC = "EXEC"      # instrucción de cómputo completada
     SCHED = "SCHED"    # decisión de planificación sin cambio de proceso
     PLAN = "PLAN"      # el planificador elige (corto, mediano o largo plazo)
@@ -58,11 +57,10 @@ TRANSICIONES: dict[tuple[Estado, Estado], tuple[str, str]] = {
     (Estado.EJECUTANDO, Estado.TERMINADO): ("T6", "Salida"),
     (Estado.EJECUTANDO, Estado.ZOMBIE): ("T7", "Salida sin liberar"),
     (Estado.ZOMBIE, Estado.TERMINADO): ("T8", "Recolección"),
-    (Estado.NUEVO, Estado.TERMINADO): ("T9", "Rechazado en la admisión"),
-    (Estado.LISTO, Estado.SUSPENDIDO_LISTO): ("T10", "Suspender"),
-    (Estado.BLOQUEADO, Estado.SUSPENDIDO_BLOQUEADO): ("T11", "Suspender"),
-    (Estado.SUSPENDIDO_BLOQUEADO, Estado.SUSPENDIDO_LISTO): ("T12", "Fin de E/S"),
-    (Estado.SUSPENDIDO_LISTO, Estado.LISTO): ("T13", "Reanudar"),
+    (Estado.LISTO, Estado.SUSPENDIDO_LISTO): ("T9", "Suspender"),
+    (Estado.BLOQUEADO, Estado.SUSPENDIDO_BLOQUEADO): ("T10", "Suspender"),
+    (Estado.SUSPENDIDO_BLOQUEADO, Estado.SUSPENDIDO_LISTO): ("T11", "Fin de E/S"),
+    (Estado.SUSPENDIDO_LISTO, Estado.LISTO): ("T12", "Reanudar"),
 }
 
 
@@ -86,7 +84,7 @@ class PCB:
     guion: list[Instruccion]
     prioridad: int = 1                 # menor número = mayor prioridad
     burst: int | None = None           # ráfaga total declarada (notación corta)
-    tamano: int | None = None          # bytes (MMU contigua y protección)
+    tamano: int | None = None          # bytes: limita las páginas que puede usar (protección)
     padre: str = "init"
     estado: Estado = Estado.NUEVO
     pc: int = 0
@@ -109,8 +107,6 @@ class PCB:
     operaciones_es: int = 0
     cambios_contexto: int = 0
     ultima_cpu: int | None = None      # para contar migraciones con varias CPU
-    base: int | None = None            # MMU contigua
-    limite: int | None = None
     tiempo_en_estado: dict[Estado, int] = field(
         default_factory=lambda: {Estado.LISTO: 0, Estado.EJECUTANDO: 0, Estado.BLOQUEADO: 0,
                                  Estado.ZOMBIE: 0, Estado.SUSPENDIDO_LISTO: 0,
@@ -228,4 +224,5 @@ class EntradaBitacora:
     contadores: dict[str, int]
     transicion: dict[str, str] | None = None
     int_tipo: str | None = None
+    detalle: dict[str, Any] | None = None   # decisión, despacho o etapa de un fallo (lo usa el visor)
     vista: dict[str, Any] = field(default_factory=dict)

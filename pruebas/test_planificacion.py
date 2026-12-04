@@ -61,19 +61,7 @@ class PrioridadesYAging(unittest.TestCase):
         self.assertEqual(por_pid(con)["B"]["primer_despacho"], 16)     # cálculo a mano del plan v2
 
 
-class WorstTimeZombieKillLargoPlazo(unittest.TestCase):
-    def test_worst_time_rechazar(self):
-        sim, r = correr("p6_worst_time.json")
-        self.assertTrue(por_pid(r)["P2"]["rechazado"])
-        self.assertEqual(r["rechazados"], 1)
-        p2 = sim.procesos.pcb("P2")
-        self.assertEqual((p2.estado, p2.instrucciones_completadas), (Estado.TERMINADO, 0))
-
-    def test_worst_time_truncar(self):
-        sim, r = correr("p6_worst_time.json", worst_time_modo="truncar")
-        self.assertEqual(r["por_tipo"]["WORST_TIME"], 1)
-        self.assertEqual(sim.procesos.pcb("P2").cpu_usado, 50)
-
+class ZombieKillLargoPlazo(unittest.TestCase):
     def test_zombie_retiene_memoria(self):
         sim, _ = correr("p7_zombie_kill.json")
         zombies = [p for p in sim.bitacora.pasos if p.vista["estados"].get("P1") == "ZOMBIE"]

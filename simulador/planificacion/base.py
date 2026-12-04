@@ -41,7 +41,6 @@ class Planificador:
         self.prioridad_modo = cfg.prioridad if cfg.prioridad != "off" else ("fija" if self.usa_prioridad else "off")
         self.quantum: int | None = cfg.quantum if alg["quantum"] else None
         self.expropiativo = cfg.es_expropiativo
-        self.cota = cfg.worst_time if cfg.worst_time and cfg.worst_time_modo == "cota_sjf" else None
 
     @property
     def nombre(self) -> str:
@@ -55,8 +54,7 @@ class Planificador:
         return "".join(partes)
 
     def rafaga(self, p: PCB) -> int:
-        r = p.rafaga_restante()
-        return min(r, self.cota) if self.cota else r
+        return p.rafaga_restante()
 
     def clave(self, p: PCB) -> tuple:
         """Clave de orden (menor = primero), sin el desempate por orden de llegada a la cola."""
@@ -74,6 +72,15 @@ class Planificador:
         if self.criterio == "rafaga":
             datos.append(f"ráfaga={self.rafaga(p)}")
         return f"{p.pid}({', '.join(datos)})" if datos else p.pid
+
+    def datos(self, p: PCB) -> dict:
+        """Lo que el planificador compara de un candidato (lo muestra el visor)."""
+        d: dict = {"pid": p.pid}
+        if self.usa_prioridad:
+            d["prioridad"] = p.prioridad
+        if self.criterio == "rafaga":
+            d["rafaga"] = self.rafaga(p)
+        return d
 
     def criterio_texto(self) -> str:
         if self.usa_prioridad and self.criterio == "rafaga":

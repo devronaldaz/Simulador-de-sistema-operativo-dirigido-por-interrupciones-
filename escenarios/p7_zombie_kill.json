@@ -1,10 +1,10 @@
 {
-  "nombre": "Zombie y señal kill: los recursos se retienen hasta que init recoge al proceso",
+  "nombre": "ZOMBIE y señal kill",
   "config": {
     "planificador": "RR",
     "quantum": 3,
     "politica_zombie": "recolector",
-    "recolector_ticks": 3,
+    "recolector_ticks": 1,
     "marcos": 3
   },
   "procesos": [

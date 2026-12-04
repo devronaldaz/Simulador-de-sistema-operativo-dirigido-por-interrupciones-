@@ -1,10 +1,4 @@
-"""Gestión de memoria: paginada (MMU, TLB, reemplazo) o contigua (base y límite)."""
-from .contigua import GestorMemoriaContigua
+"""Gestión de memoria paginada: MMU, tabla de páginas, fallos de página y reemplazo."""
 from .gestor import GestorMemoria
 
-
-def crear_gestor(sim):
-    return GestorMemoriaContigua(sim) if sim.config.mmu == "contigua" else GestorMemoria(sim)
-
-
-__all__ = ["GestorMemoria", "GestorMemoriaContigua", "crear_gestor"]
+__all__ = ["GestorMemoria"]

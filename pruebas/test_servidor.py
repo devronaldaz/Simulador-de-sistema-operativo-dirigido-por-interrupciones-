@@ -36,7 +36,7 @@ class TestServidor(unittest.TestCase):
             datos = json.load(r)
         self.assertEqual(set(datos["planificadores"]), {"FCFS", "LIFO", "SJF", "RR", "PRIORIDAD"})
         self.assertEqual(set(datos["reemplazo"]), {"FIFO", "LRU", "OPTIMO", "CLOCK"})
-        self.assertIn("mejor", datos["ajuste"])
+        self.assertNotIn("cpus", datos["por_defecto"])      # una sola CPU: no es una opción
 
     def test_opciones_describen_cada_algoritmo(self):
         """El visor usa estos datos para mostrar solo las casillas que influyen."""
@@ -50,12 +50,26 @@ class TestServidor(unittest.TestCase):
     def test_escenarios_de_ejemplo(self):
         with urllib.request.urlopen(f"{self.url}/api/escenarios") as r:
             lista = json.load(r)
-        self.assertTrue(any(e["archivo"].startswith("e1") for e in lista))
+        self.assertEqual([e["archivo"].removesuffix(".json") for e in lista], servidor.ORDEN)
+
+    def test_los_escenarios_visibles_cubren_lo_pedido(self):
+        tipos, transiciones = set(), set()
+        for e in servidor.escenarios():
+            traza = servidor.simular(e["datos"])
+            tipos |= {t for t, n in traza["resumen"]["por_tipo"].items() if n}
+            transiciones |= {p["transicion"]["id"] for p in traza["pasos"] if p["transicion"]}
+        # Las acotaciones nombran la división entre cero y la E/S; el informe, además, la NMI.
+        self.assertLessEqual({"TIMER", "ES_DMA", "SYSCALL", "FALLO_PAG", "SENAL", "EXCEPCION", "NMI"}, tipos)
+        self.assertLessEqual({f"T{n}" for n in range(1, 9)}, transiciones)
+
+    def test_hay_un_escenario_para_cada_algoritmo(self):
+        usados = {e["datos"]["config"]["planificador"] for e in servidor.escenarios()}
+        self.assertEqual(usados, set(servidor.ALGORITMOS))
 
     def test_simular_devuelve_la_traza_con_el_algoritmo_elegido(self):
-        e1 = next(e for e in servidor.escenarios() if e["archivo"].startswith("e1"))["datos"]
-        e1["config"].update(planificador="FCFS", reemplazo="FIFO")
-        codigo, traza = self._post(e1)
+        demo = servidor.escenarios()[0]["datos"]
+        demo["config"].update(planificador="FCFS", reemplazo="FIFO")
+        codigo, traza = self._post(demo)
         self.assertEqual(codigo, 200)
         self.assertEqual(traza["planificador"], "FCFS")
         self.assertEqual(traza["config"]["reemplazo"], "FIFO")

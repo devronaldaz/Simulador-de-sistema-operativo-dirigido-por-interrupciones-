@@ -33,12 +33,10 @@ VISOR = RAIZ / "visor"
 ESCENARIOS = RAIZ / "escenarios"
 MAX_CUERPO = 512 * 1024
 
-AJUSTES = {
-    "primer": "el primer hueco donde cabe",
-    "mejor": "el hueco más pequeño donde cabe",
-    "peor": "el hueco más grande",
-    "siguiente": "como primer ajuste, pero sigue desde el último hueco usado",
-}
+# Orden de la lista del visor. Los casos que solo sirven para probar el motor están en pruebas/escenarios.
+ORDEN = ["d1_demo_central", "p1_fcfs_diapositiva", "p9_lifo", "p2_sjf_diapositiva", "s1_dos_cpu_bound",
+         "p3_prioridad_inversa_cpu", "g1_mmu_guia_profesor", "p7_zombie_kill",
+         "e1_tres_procesos_rr4"]
 
 
 def opciones() -> dict[str, Any]:
@@ -47,7 +45,6 @@ def opciones() -> dict[str, Any]:
         # Con esto el visor decide qué casillas mostrar, también para un algoritmo nuevo.
         "algoritmos": {k: {c: v[c] for c in ("criterio", "quantum", "expropiativo")} for k, v in ALGORITMOS.items()},
         "reemplazo": dict(CRITERIOS),
-        "ajuste": AJUSTES,
         "valores": {k: sorted(v) for k, v in OPCIONES.items()},
         "por_defecto": asdict(Config()),
     }
@@ -55,8 +52,8 @@ def opciones() -> dict[str, Any]:
 
 def escenarios() -> list[dict[str, Any]]:
     lista = []
-    # E1, el ejemplo del informe, va primero: es el que abre el visor.
-    for ruta in sorted(ESCENARIOS.glob("*.json"), key=lambda r: (not r.name.startswith("e1_"), r.name)):
+    orden = {nombre: n for n, nombre in enumerate(ORDEN)}      # el visor abre el primero
+    for ruta in sorted(ESCENARIOS.glob("*.json"), key=lambda r: (orden.get(r.stem, len(orden)), r.name)):
         try:
             datos = json.loads(ruta.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
